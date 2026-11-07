@@ -4,7 +4,7 @@ Local Manifold question search, current market inspection, mana betting, and a M
 
 ## Mandatory documentation hierarchy
 
-All product choices, guides, research, operational facts, and durable working knowledge must be materialized in actual `.md` files reachable through this root `agents.md`. Update the narrowest existing document and its parent links when decisions change. Chat and agent-private memory are not the source of truth. This applies to technical and product information equally.
+All product choices, guides, research, operational facts, and durable working knowledge must be materialized in actual `.md` files reachable through this root `AGENTS.md`. Update the narrowest existing document and its parent links when decisions change. Chat and agent-private memory are not the source of truth. This applies to technical and product information equally.
 
 ## Start here
 
@@ -19,7 +19,7 @@ All product choices, guides, research, operational facts, and durable working kn
 - [Reddit illustration retirement market](docs/reddit-illustrations-research.md): image references with direct URLs, existing-market search, complete-retirement criteria, and open scope/date choices.
 - [GitHub and repository](docs/github.md): account audit, public repository, and publishing conventions.
 - [Draft index](drafts/README.md): all local market drafts.
-- [Shared mybrowser orientation](../mybrowser/agents.md), [existing detailed index](../mybrowser/AGENTS.md), and [local services guide](../mybrowser/utilities/caddy/README.md).
+- [Shared mybrowser orientation and index](../mybrowser/AGENTS.md) and [local services guide](../mybrowser/utilities/caddy/README.md).
 
 ## Working rules
 

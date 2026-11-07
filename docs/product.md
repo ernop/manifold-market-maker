@@ -4,7 +4,7 @@ Recorded 2026-09-05 from the user's instructions and the mybrowser review.
 
 ## Shared preferences
 
-`myb` means `mybrowser`: the cross-project hub for preferences, machine operations, and related documentation. The mandatory documentation tree starts at each project's root `agents.md`, describes the project itself, and links all technical and product knowledge. Record new decisions in Markdown rather than leaving them in chat. Shared service and taste guidance belongs in mybrowser as well.
+`myb` means `mybrowser`: the cross-project hub for preferences, machine operations, and related documentation. The mandatory documentation tree starts at each project's root `AGENTS.md`, describes the project itself, and links all technical and product knowledge. Record new decisions in Markdown rather than leaving them in chat. Shared service and taste guidance belongs in mybrowser as well.
 
 Use named loopback hosts and the existing localhost/Firefox directory. Keep services running through systemd, with dashboard controls delegated to the same unit. Keep dependencies small, data local, controls explicit, and searches fast. Use the existing dark controls convention with white button text. No external frontend assets or analytics.
 
