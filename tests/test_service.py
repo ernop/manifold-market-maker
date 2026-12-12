@@ -40,6 +40,21 @@ class StoreTests(unittest.TestCase):
         self.store.save([market('a', lastUpdatedTime=100, probability=.1)])
         self.assertEqual(self.store.markets['a']['probability'], .9)
 
+    def test_resolution_time_updates_without_bumping_last_updated_time(self):
+        self.store.save([market('a', lastUpdatedTime=200, isResolved=False)])
+        self.store.save([market('a', lastUpdatedTime=200, isResolved=True, resolution='YES', resolutionTime=300)])
+        self.assertTrue(self.store.markets['a']['isResolved'])
+        self.assertEqual(self.store.markets['a']['resolution'], 'YES')
+
+    def test_refresh_creator_fetches_resolved_markets_by_user_id(self):
+        self.store.save([market('a', creatorId='uid-1', lastUpdatedTime=100, isResolved=False)])
+        self.api.request.return_value = [market('a', creatorId='uid-1', lastUpdatedTime=100, isResolved=True,
+                                                resolution='CANCEL', resolutionTime=500)]
+        self.store.refresh_creator('ernie')
+        self.api.request.assert_called_once_with('markets', {'userId': 'uid-1', 'limit': 1000})
+        self.assertTrue(self.store.markets['a']['isResolved'])
+        self.assertEqual(self.store.markets['a']['resolution'], 'CANCEL')
+
     def test_search_unicode_and_states(self):
         self.store.save([market('a'), market('b', isResolved=True), market('c', closeTime=1)])
         self.assertEqual(self.store.search('NAVIER-STOKES', state='open')['total'], 1)

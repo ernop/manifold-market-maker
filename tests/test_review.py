@@ -172,6 +172,16 @@ class BoardTests(unittest.TestCase):
         self.assertIsNone(rows['mc1']['answers'])
         self.assertIn('HTTP 503', rows['mc1']['errors'][0])
 
+    def test_live_resolution_without_newer_last_updated_time_is_applied(self):
+        self.api.request.return_value = {**market('mc1', outcomeType='MULTIPLE_CHOICE', lastUpdatedTime=100,
+                                                  isResolved=True, resolution='CANCEL', resolutionTime=500),
+                                         'shouldAnswersSumToOne': False,
+                                         'answers': [{'id': 'a1', 'text': 'First', 'index': 0, 'probability': .5}]}
+        rows, _ = self.rows()
+        self.assertTrue(rows['mc1']['isResolved'])
+        self.assertEqual(rows['mc1']['resolution'], 'CANCEL')
+        self.store.save.assert_called_once()
+
     def test_edited_file_is_reparsed(self):
         path = self.directory / 'bin1.md'
         path.write_text(BINARY_NOTE)

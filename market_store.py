@@ -83,6 +83,11 @@ class MarketStore:
     def search_text(market: dict) -> str:
         return normalize(market.get('question', '') + ' ' + market.get('creatorUsername', ''))
 
+    @staticmethod
+    def _freshness(market: dict) -> int:
+        # Resolving a market on Manifold sets resolutionTime without bumping lastUpdatedTime.
+        return max(market.get('lastUpdatedTime') or 0, market.get('resolutionTime') or 0)
+
     def save(self, markets: list, **metadata) -> None:
         with self.lock:
             if markets:
@@ -90,7 +95,7 @@ class MarketStore:
             with self.db:
                 for market in markets:
                     old = self.markets.get(market['id'])
-                    if old and old.get('lastUpdatedTime', 0) > market.get('lastUpdatedTime', 0):
+                    if old and self._freshness(old) > self._freshness(market):
                         continue
                     self.db.execute('INSERT OR REPLACE INTO markets VALUES (?,?)', (market['id'], json.dumps(market, separators=(',', ':'))))
                     self.markets[market['id']] = market
@@ -149,12 +154,46 @@ class MarketStore:
             previous_time = times[-1]
         self.save([], watermark=started, last_sync=int(time.time() * 1000))
 
+    def creator_id(self, username: str) -> str | None:
+        target = username.casefold()
+        with self.lock:
+            for market in self.markets.values():
+                if market.get('creatorUsername', '').casefold() == target and market.get('creatorId'):
+                    return market['creatorId']
+        return None
+
+    def refresh_creator(self, username: str) -> None:
+        # Manifold does not bump lastUpdatedTime on resolution, so updated-time sync misses resolved markets.
+        user_id = self.creator_id(username)
+        if not user_id:
+            return
+        cursor = None
+        while True:
+            params = {'userId': user_id, 'limit': 1000}
+            if cursor:
+                params['before'] = cursor
+            page = self.api.request('markets', params)
+            if not isinstance(page, list):
+                raise ValueError('Creator market listing returned a non-list response')
+            if not page:
+                break
+            self.save(page)
+            if len(page) < 1000:
+                break
+            next_cursor = page[-1]['id']
+            if next_cursor == cursor:
+                raise ValueError('Creator market cursor did not advance')
+            cursor = next_cursor
+
     def run(self) -> None:
         while True:
             try:
                 self.state.update(phase='refreshing' if self.meta.get('complete') else 'initial download', error=None)
                 self.initial_download()
                 self.refresh()
+                username = self.api.settings.get('username', '')
+                if username:
+                    self.refresh_creator(username)
                 self.state.update(phase='ready', error=None)
             except Exception as error:
                 logging.exception('Market synchronization failed')

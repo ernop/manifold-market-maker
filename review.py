@@ -159,14 +159,19 @@ class ReviewBoard:
             del self.parsed[name]
         return notes, errors, loose
 
+    @staticmethod
+    def _freshness(market: dict) -> int:
+        return max(market.get('lastUpdatedTime') or 0, market.get('resolutionTime') or 0)
+
     def detail(self, market: dict) -> dict:
         with self.lock:
             cached = self.details.get(market['id'])
         # A newer catalog record means something changed upstream, e.g. an answer was resolved.
         if cached and time.time() - cached[0] < DETAIL_SECONDS \
-                and cached[1].get('lastUpdatedTime', 0) >= market.get('lastUpdatedTime', 0):
+                and self._freshness(cached[1]) >= self._freshness(market):
             return cached[1]
         fresh = self.api.request('market/' + market['id'])
+        self.store.save([fresh])
         self.remember(fresh)
         return fresh
 
@@ -182,8 +187,7 @@ class ReviewBoard:
                 row['shouldAnswersSumToOne'] = live.get('shouldAnswersSumToOne')
                 row['answers'] = [{key: answer.get(key) for key in ('id', 'text', 'probability', 'resolution', 'resolutionTime')}
                                   for answer in sorted(live.get('answers') or [], key=lambda answer: answer.get('index', 0))]
-                if live.get('lastUpdatedTime', 0) > market.get('lastUpdatedTime', 0):
-                    row.update({key: live.get(key) for key in MARKET_KEYS})
+                row.update({key: live.get(key) for key in MARKET_KEYS})
                 if note:
                     known = {answer['id'] for answer in row['answers']}
                     unknown = sorted(set(note['answers']) - known)
