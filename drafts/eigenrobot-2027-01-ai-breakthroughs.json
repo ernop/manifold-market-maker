@@ -1,0 +1,35 @@
+{
+  "outcomeType": "MULTIPLE_CHOICE",
+  "shouldAnswersSumToOne": false,
+  "addAnswersMode": "DISABLED",
+  "closeTime": 1830297600000,
+  "closeTimeIso": "2028-01-01T00:00:00Z",
+  "answers": [
+    "at least two additional millennium problems solved (Astra: 80%)",
+    "ai produces a major breakthrough in ai research itself (Astra: 95%)",
+    "order-of-magnitude improvement in cost of equivalent intelligence through algorithms alone (Astra: 80%)",
+    "discovery of a major new mathematical field (Astra: 75%)",
+    "an important scientific discovery that remains largely unintelligible to human experts for months (Astra: 70%)",
+    "credible demonstration of substantially superhuman economic forecasting in some broad domain (Astra: 60%)",
+    "a major institution collapses as a consequence of retrospective ai investigation (Astra: 60%)",
+    "commercially important invention generally regarded as beyond contemporary human ingenuity (Astra: 85%)",
+    "a serious international crisis precipitated by an ai discovery (Astra: 50%)",
+    "credible claim to a unification of significant parts of fundamental physics (Astra: 40%)",
+    "substantial decipherment of the communication system of a nonhuman species (Astra: 40%)",
+    "convincing evidence of some previously unsuspected natural phenomenon of profound philosophical significance (Astra: 30%)",
+    "widespread recognition that humans have ceased to be the principal authors of technological progress (Astra: 75%)"
+  ],
+  "groupIds": [
+    "yEWvvwFFIqzf8JklMewp",
+    "IlzY3moWwOcpsVZXCVej",
+    "XMhZ5LbQoLMZiOpQJRnj",
+    "Y8DDxYXrqOlQFv5AsilH"
+  ],
+  "groupNames": [
+    "\ud83e\udd16 AI",
+    "\ud83d\udda5\ufe0f Technology",
+    "\ud83e\uddea Science",
+    "\u2716\ufe0f X (Twitter)"
+  ],
+  "context": "Prompt 1: General AI & 2027 breakthroughs (13 independent answers \u00b7 325 mana base tier). Mirrors @eigenrobot; N/A if silent by 2028-03-31 UTC. Check tweet 2133061101814157667 replies before publishing."
+}

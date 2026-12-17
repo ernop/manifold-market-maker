@@ -1,0 +1,33 @@
+{
+  "outcomeType": "MULTIPLE_CHOICE",
+  "shouldAnswersSumToOne": false,
+  "addAnswersMode": "DISABLED",
+  "closeTime": 1830297600000,
+  "closeTimeIso": "2028-01-01T00:00:00Z",
+  "answers": [
+    ">10,000 published papers individually identified as containing compelling evidence of fabrication (Astra: 95%)",
+    "another nobelist implicated in serious research misconduct (Astra: 85%)",
+    "systematic fraud discovered in a major longitudinal dataset relied upon by hundreds of subsequent papers (Astra: 80%)",
+    "a widely prescribed medical treatment comes under serious suspicion following automated retrospective analysis (Astra: 80%)",
+    "evidence emerges that an entire subdiscipline's central empirical results are substantially fraudulent (Astra: 75%)",
+    "a prominent intellectual is discovered to have plagiarized extensively across multiple decades (Astra: 95%)",
+    "a celebrated historical scientific discovery is convincingly shown to have involved deliberate deception (Astra: 85%)",
+    "automated citation analysis reveals a small group of researchers systematically manufacturing the appearance of scientific consensus (Astra: 90%)",
+    "a major university president resigns following an ai-assisted investigation by an amateur (Astra: 65%)",
+    "a substantial portion of some national government's official economic statistics is demonstrated to be fabricated (Astra: 75%)",
+    "a canonical psychological or sociological finding turns out to have the opposite sign from that generally understood (Astra: 70%)"
+  ],
+  "groupIds": [
+    "yEWvvwFFIqzf8JklMewp",
+    "XMhZ5LbQoLMZiOpQJRnj",
+    "b19ee4b4-e0ba-4ed2-b000-bce54d6e3b76",
+    "Y8DDxYXrqOlQFv5AsilH"
+  ],
+  "groupNames": [
+    "\ud83e\udd16 AI",
+    "\ud83e\uddea Science",
+    "Academia",
+    "\u2716\ufe0f X (Twitter)"
+  ],
+  "context": "academic and intellectual bloodbath (11 independent answers \u00b7 275 mana base tier). Mirrors @eigenrobot; N/A if silent by 2028-03-31 UTC. Check tweet 2133061101814157667 replies before publishing."
+}

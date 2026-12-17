@@ -87,11 +87,36 @@ function resultBadge(value) {
   if (value === 'YES' || value === 'NO') node.classList.add('result-' + value.toLowerCase());
   return node;
 }
-function notice(message) { $('notice').textContent = message; $('notice').hidden = !message; }
+function notice(message, extras = []) {
+  const box = $('notice');
+  if (!message) { box.replaceChildren(); box.hidden = true; return; }
+  const actions = element('span', undefined, 'notice-actions');
+  for (const extra of extras) actions.append(extra);
+  if (/api key/i.test(message)) {
+    actions.append(button('Open Account panel', () => {
+      $('account-panel').hidden = false;
+      $('api-key').focus();
+    }));
+  }
+  const dismiss = element('button', 'Dismiss');
+  dismiss.addEventListener('click', () => notice(''));
+  actions.append(dismiss);
+  box.replaceChildren(element('span', message), actions);
+  box.hidden = false;
+}
 async function api(path, body) {
   const response = await fetch(path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Requested-With': 'mm-local'}, body: JSON.stringify(body)});
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  const raw = await response.text();
+  let data = null;
+  if (raw) {
+    try { data = JSON.parse(raw); }
+    catch { data = null; }
+  }
+  if (!response.ok) {
+    const fallback = raw ? raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) : '';
+    throw new Error((data && data.error) || `Request failed (${response.status})${fallback ? ': ' + fallback : ''}`);
+  }
+  if (data === null) throw new Error(`Unexpected non-JSON response (${response.status}) from ${path}.`);
   return data;
 }
 function element(tag, text, className) {
@@ -211,12 +236,132 @@ async function status() {
   $('sync-status').textContent = `${number(data.count)} cached · ${data.phase} · ${data.last_sync ? 'updated ' + new Date(data.last_sync).toLocaleTimeString() : 'first download'}${data.error ? ' · ' + data.error : ''}`;
   if (data.error) $('sync-status').title = data.error;
 }
-function draftData() { return {question:$('draft-question').value, description:$('draft-description').value}; }
+let loadedDraftSpec = null;
+function formatLocalDateTime(ms) {
+  const d = new Date(ms);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function parsedAnswers() {
+  return $('draft-answers').value.split('\n').map(line => line.trim()).filter(Boolean);
+}
+function parsedGroupIds() {
+  return $('draft-group-ids').value.split(',').map(part => part.trim()).filter(Boolean);
+}
+function draftOutcome() {
+  const mode = $('draft-outcome-type').value;
+  if (mode === 'BINARY') return {outcomeType: 'BINARY', shouldAnswersSumToOne: null};
+  return {outcomeType: 'MULTIPLE_CHOICE', shouldAnswersSumToOne: mode === 'MULTIPLE_CHOICE_SUM'};
+}
+function updateDraftUI() {
+  const {outcomeType, shouldAnswersSumToOne} = draftOutcome();
+  const isMulti = outcomeType === 'MULTIPLE_CHOICE';
+  $('multi-fields').hidden = !isMulti;
+  $('binary-prob-wrap').hidden = isMulti;
+  const qLen = $('draft-question').value.trim().length;
+  $('question-counter').textContent = `${qLen} / 120 chars`;
+  $('question-counter').classList.toggle('warn', qLen > 120);
+  if (isMulti) {
+    const answers = parsedAnswers();
+    const longest = answers.reduce((m, s) => Math.max(m, s.length), 0);
+    const hasDupes = answers.length !== new Set(answers).size;
+    const addMode = $('draft-add-answers').value;
+    const charged = answers.length + (addMode !== 'DISABLED' && shouldAnswersSumToOne ? 1 : 0);
+    const cost = Math.max(charged * 25, 100);
+    const issues = [];
+    if (answers.length < 2 || answers.length > 100) issues.push('need 2–100');
+    if (longest > 240) issues.push(`max ${longest}/240`);
+    if (hasDupes) issues.push('duplicate answers');
+    $('answers-summary').textContent = `${answers.length} answers · longest ${longest}/240 · ${cost} mana${issues.length ? ' · ' + issues.join(', ') : ''}`;
+    $('answers-summary').classList.toggle('warn', issues.length > 0);
+    $('prepare-create').textContent = `Review publication · ${cost} mana (${answers.length} answers)`;
+  } else {
+    $('prepare-create').textContent = 'Review publication · 100 mana';
+  }
+}
+function draftData() {
+  const {outcomeType, shouldAnswersSumToOne} = draftOutcome();
+  const base = {
+    question: $('draft-question').value,
+    description: $('draft-description').value,
+    outcomeType,
+    groupIds: parsedGroupIds(),
+  };
+  if (outcomeType === 'MULTIPLE_CHOICE') {
+    base.answers = parsedAnswers();
+    base.shouldAnswersSumToOne = shouldAnswersSumToOne;
+    base.addAnswersMode = $('draft-add-answers').value;
+  } else {
+    base.initialProb = $('initial-prob').value;
+  }
+  return base;
+}
+function draftSpecForSave() {
+  const {outcomeType, shouldAnswersSumToOne} = draftOutcome();
+  const closeMs = new Date($('close-time').value).getTime();
+  const groupIds = parsedGroupIds();
+  const isMulti = outcomeType === 'MULTIPLE_CHOICE';
+  if (!isMulti && !loadedDraftSpec && !groupIds.length) return null;
+  const spec = {
+    outcomeType,
+    ...(Number.isFinite(closeMs) ? {closeTime: closeMs, closeTimeIso: new Date(closeMs).toISOString()} : {}),
+    ...(groupIds.length ? {groupIds} : {}),
+  };
+  if (loadedDraftSpec?.groupNames && JSON.stringify(loadedDraftSpec.groupIds || []) === JSON.stringify(groupIds)) {
+    spec.groupNames = loadedDraftSpec.groupNames;
+  }
+  if (loadedDraftSpec?.context) spec.context = loadedDraftSpec.context;
+  if (isMulti) {
+    spec.shouldAnswersSumToOne = shouldAnswersSumToOne;
+    spec.addAnswersMode = $('draft-add-answers').value;
+    spec.answers = parsedAnswers();
+  } else {
+    const prob = $('initial-prob').value.trim();
+    spec.initialProb = prob ? Number(prob) : null;
+  }
+  return spec;
+}
+async function loadDraftList() {
+  const data = await api('/api/drafts');
+  const select = $('draft-select');
+  const current = $('draft-name').value;
+  select.replaceChildren(...data.drafts.map(item => {
+    const label = item.outcomeType === 'MULTIPLE_CHOICE' && item.answerCount != null
+      ? `${item.name} (${item.answerCount} answers)`
+      : `${item.name} (binary)`;
+    const opt = element('option', label);
+    opt.value = item.name;
+    return opt;
+  }));
+  if (data.drafts.some(item => item.name === current)) select.value = current;
+}
 async function loadDraft() {
   const draft = await api('/api/draft?name=' + encodeURIComponent($('draft-name').value));
+  loadedDraftSpec = draft.spec || null;
   const lines = draft.markdown.split('\n');
   $('draft-question').value = (lines.shift() || '').replace(/^#\s*/, '');
   $('draft-description').value = lines.join('\n').trim();
+  const spec = draft.spec || {};
+  if (spec.outcomeType === 'MULTIPLE_CHOICE') {
+    $('draft-outcome-type').value = spec.shouldAnswersSumToOne ? 'MULTIPLE_CHOICE_SUM' : 'MULTIPLE_CHOICE';
+    $('draft-answers').value = Array.isArray(spec.answers) ? spec.answers.join('\n') : '';
+    $('draft-add-answers').value = spec.addAnswersMode || 'DISABLED';
+    $('initial-prob').value = '';
+  } else {
+    $('draft-outcome-type').value = 'BINARY';
+    $('draft-answers').value = '';
+    $('draft-add-answers').value = 'DISABLED';
+    $('initial-prob').value = spec.initialProb == null ? '' : String(spec.initialProb);
+  }
+  $('draft-group-ids').value = Array.isArray(spec.groupIds) ? spec.groupIds.join(', ') : '';
+  $('draft-group-names').textContent = Array.isArray(spec.groupNames) && spec.groupNames.length ? 'Topics: ' + spec.groupNames.join(' · ') : '';
+  if (spec.closeTime) $('close-time').value = formatLocalDateTime(spec.closeTime);
+  $('draft-context').textContent = spec.context || (draft.name === 'navier-stokes-2026'
+    ? 'Research question: does the existing “Before 2027” market count a 2026 proof validated in 2027? Keep this draft local until that is settled.'
+    : 'Local Markdown draft. Review criteria and payload before publishing to Manifold.');
+  if ([...$('draft-select').options].some(opt => opt.value === draft.name)) $('draft-select').value = draft.name;
+  $('evaluation').replaceChildren();
+  updateDraftUI();
 }
 async function prepare(data) {
   const preview = await api('/api/prepare', data);
@@ -231,7 +376,14 @@ $('execute-action').addEventListener('click', () => run(async () => {
   const token = previewToken; previewToken = null;
   try {
     const result = await api('/api/execute', {token});
-    $('review').close(); notice('Submitted to Manifold. Result: ' + JSON.stringify(result));
+    $('review').close();
+    const extras = [];
+    if (result && result.url) {
+      const link = element('a', 'Open created market');
+      link.href = result.url; link.target = '_blank'; link.rel = 'noreferrer';
+      extras.push(link);
+    }
+    notice('Submitted to Manifold.' + (result?.id ? ' ID: ' + result.id : ''), extras);
     if (selected) await showMarket(selected.id); await status();
   } catch (error) { $('review').close(); throw error; }
 }));
@@ -252,17 +404,26 @@ $('connect-form').addEventListener('submit', event => { event.preventDefault(); 
   const account = await api('/api/connect', {apiKey:key});
   $('account-info').textContent = `${account.username} · ${number(account.balance)} mana`; await status();
 }); });
+$('draft-select').addEventListener('change', () => { $('draft-name').value = $('draft-select').value; run(loadDraft); });
+for (const id of ['draft-outcome-type', 'draft-add-answers']) $(id).addEventListener('change', updateDraftUI);
+for (const id of ['draft-question', 'draft-answers']) $(id).addEventListener('input', updateDraftUI);
+$('draft-group-ids').addEventListener('input', () => { $('draft-group-names').textContent = ''; });
 $('load-draft').addEventListener('click', () => run(loadDraft));
 $('save-draft').addEventListener('click', () => run(async () => {
-  await api('/api/draft', {name:$('draft-name').value, markdown:'# '+$('draft-question').value+'\n\n'+$('draft-description').value+'\n'});
-  notice('Saved drafts/' + $('draft-name').value + '.md');
+  const name = $('draft-name').value.trim();
+  const payload = {name, markdown:'# '+$('draft-question').value+'\n\n'+$('draft-description').value+'\n'};
+  const spec = draftSpecForSave();
+  if (spec) payload.spec = spec;
+  await api('/api/draft', payload);
+  await loadDraftList();
+  notice('Saved drafts/' + name + '.md' + (spec ? ' (+ .json spec)' : ''));
 }));
 $('evaluate').addEventListener('click', () => run(async () => {
   const result = await api('/api/evaluate', draftData());
   $('evaluation').replaceChildren(...result.checks.map(check => element('div', (check.present ? 'Present: ' : 'Review: ') + check.label)), element('p', result.note));
 }));
-$('prepare-create').addEventListener('click', () => run(() => prepare({...draftData(), kind:'create', closeTime:new Date($('close-time').value).getTime(), initialProb:$('initial-prob').value})));
-run(async () => { await Promise.all([search(), status(), loadDraft()]);
+$('prepare-create').addEventListener('click', () => run(() => prepare({...draftData(), kind:'create', closeTime:new Date($('close-time').value).getTime()})));
+run(async () => { await Promise.all([search(), status(), loadDraftList().then(loadDraft)]);
   const id = new URLSearchParams(location.hash.slice(1)).get('market');
   if (id) await showMarket(id);
 });

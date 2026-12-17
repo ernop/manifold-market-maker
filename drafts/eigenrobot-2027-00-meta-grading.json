@@ -1,0 +1,19 @@
+{
+  "outcomeType": "BINARY",
+  "closeTime": 1838073600000,
+  "closeTimeIso": "2028-03-31T00:00:00Z",
+  "initialProb": null,
+  "groupIds": [
+    "yEWvvwFFIqzf8JklMewp",
+    "Y8DDxYXrqOlQFv5AsilH",
+    "raDuDKuBOp5D9l7301XV",
+    "6641f4ac-95bf-4770-b8e5-80354a830ec2"
+  ],
+  "groupNames": [
+    "\ud83e\udd16 AI",
+    "\u2716\ufe0f X (Twitter)",
+    "\ud83c\udf10 Internet",
+    "Meta"
+  ],
+  "context": "Optional binary pilot (100 mana base tier). Check replies under tweet 2133061101814157667 before publishing."
+}

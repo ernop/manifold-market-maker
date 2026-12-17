@@ -1,0 +1,33 @@
+{
+  "outcomeType": "MULTIPLE_CHOICE",
+  "shouldAnswersSumToOne": false,
+  "addAnswersMode": "DISABLED",
+  "closeTime": 1830297600000,
+  "closeTimeIso": "2028-01-01T00:00:00Z",
+  "answers": [
+    "a widely available service offers reasonably reliable cross-platform identification of prolific pseudonymous writers (Astra: 95%)",
+    "a substantial fraction of prominent anonymous political twitter accounts are publicly identified (Astra: 80%)",
+    "a prominent journalist is revealed to have operated an anonymous account advocating positions radically at variance with his published work (Astra: 90%)",
+    "two or more influential internet personalities who regularly interact are revealed to be the same person (Astra: 85%)",
+    "an ostensibly individual internet personality is revealed to have been a committee for years (Astra: 80%)",
+    "a major public figure is convincingly linked to an extensive archive of teenage or college-era forum posts (Astra: 85%)",
+    "a famous anonymous literary or artistic figure is identified (Astra: 75%)",
+    "a credible new identification of satoshi nakamoto achieves substantial expert acceptance (Astra: 40%)",
+    "an influential online intellectual is discovered to have been extensively using ai considerably earlier than generally believed possible (Astra: 55%)",
+    "a major publication institutes restrictions on reporting identities established through computational attribution (Astra: 65%)",
+    "a consequential false identification produces a major defamation case (Astra: 95%)"
+  ],
+  "groupIds": [
+    "raDuDKuBOp5D9l7301XV",
+    "Y8DDxYXrqOlQFv5AsilH",
+    "yEWvvwFFIqzf8JklMewp",
+    "eJZecx6r22G2NriYYXcC"
+  ],
+  "groupNames": [
+    "\ud83c\udf10 Internet",
+    "\u2716\ufe0f X (Twitter)",
+    "\ud83e\udd16 AI",
+    "\ud83c\udfa8 Culture"
+  ],
+  "context": "the death of pseudonymity (11 independent answers \u00b7 275 mana base tier). Mirrors @eigenrobot; N/A if silent by 2028-03-31 UTC. Check tweet 2133061101814157667 replies before publishing."
+}

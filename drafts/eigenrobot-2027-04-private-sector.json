@@ -1,0 +1,33 @@
+{
+  "outcomeType": "MULTIPLE_CHOICE",
+  "shouldAnswersSumToOne": false,
+  "addAnswersMode": "DISABLED",
+  "closeTime": 1830297600000,
+  "closeTimeIso": "2028-01-01T00:00:00Z",
+  "answers": [
+    "a public company loses >$10bn in market capitalization following an ai-generated forensic accounting report (Astra: 80%)",
+    "a previously respected short seller turns out to have been substantially understating the extent of a fraud (Astra: 75%)",
+    "systematic analysis of charitable organizations reveals extensive self-dealing among prominent philanthropists (Astra: 90%)",
+    "a major private equity firm's reported historical returns come under serious question (Astra: 75%)",
+    "an industry is discovered to have engaged in extensive price coordination through mechanisms previously overlooked by regulators (Astra: 75%)",
+    "a major company's claimed proprietary technology is demonstrated to be largely fictitious (Astra: 85%)",
+    "a famous entrepreneur's account of his company's founding is comprehensively demolished (Astra: 90%)",
+    "a publicly available database of corporate executives' historical statements and subsequent outcomes becomes influential among investors (Astra: 90%)",
+    "a major insurance company is shown to have systematically misrepresented the reasons for denying claims (Astra: 80%)"
+  ],
+  "groupIds": [
+    "pmK8sntWL1SDkMm53UBR",
+    "CgB83AAMkkOHSrTnzani",
+    "p88Ycq6yFd5ECKqq9PFO",
+    "yEWvvwFFIqzf8JklMewp",
+    "Y8DDxYXrqOlQFv5AsilH"
+  ],
+  "groupNames": [
+    "\ud83d\udcbc Business",
+    "\ud83d\udcb5 Finance",
+    "\ud83c\udfe6 Economics",
+    "\ud83e\udd16 AI",
+    "\u2716\ufe0f X (Twitter)"
+  ],
+  "context": "the private sector (9 independent answers \u00b7 225 mana base tier). Mirrors @eigenrobot; N/A if silent by 2028-03-31 UTC. Check tweet 2133061101814157667 replies before publishing."
+}

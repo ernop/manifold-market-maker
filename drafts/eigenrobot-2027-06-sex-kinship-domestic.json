@@ -1,0 +1,31 @@
+{
+  "outcomeType": "MULTIPLE_CHOICE",
+  "shouldAnswersSumToOne": false,
+  "addAnswersMode": "DISABLED",
+  "closeTime": 1830297600000,
+  "closeTimeIso": "2028-01-01T00:00:00Z",
+  "answers": [
+    "a major public figure's previously unknown second family is discovered (Astra: 85%)",
+    "a prominent political or business dynasty experiences a paternity scandal (Astra: 75%)",
+    "a consequential historical figure is shown to have substantially more descendants than previously believed (Astra: 80%)",
+    "a celebrity's carefully constructed romantic history is demonstrated to be largely fictitious (Astra: 90%)",
+    "evidence of a previously unsuspected, extensive sexual network among members of a national elite becomes public (Astra: 65%)",
+    "a consumer service offering comprehensive retrospective analysis of one's spouse's digital history becomes a major controversy (Astra: 90%)",
+    "a significant number of religious or political leaders are implicated in a scandal involving identities on dating platforms (Astra: 75%)",
+    "a major court case concerns the admissibility of ai-inferred intimate relationships (Astra: 80%)",
+    "a historical royal succession is convincingly demonstrated to have involved concealed illegitimacy (Astra: 50%)"
+  ],
+  "groupIds": [
+    "eJZecx6r22G2NriYYXcC",
+    "4QIcUOfCSSha0JZHAg9X",
+    "yEWvvwFFIqzf8JklMewp",
+    "Y8DDxYXrqOlQFv5AsilH"
+  ],
+  "groupNames": [
+    "\ud83c\udfa8 Culture",
+    "\ud83e\uddd1\u200d\ud83c\udfa4 Celebrities",
+    "\ud83e\udd16 AI",
+    "\u2716\ufe0f X (Twitter)"
+  ],
+  "context": "sex, kinship, and domestic arrangements (9 independent answers \u00b7 225 mana base tier). Mirrors @eigenrobot; N/A if silent by 2028-03-31 UTC. Check tweet 2133061101814157667 replies before publishing."
+}

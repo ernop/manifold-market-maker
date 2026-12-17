@@ -16,8 +16,8 @@ Use named loopback hosts and the existing localhost/Firefox directory. Keep serv
 - Display cache completion, freshness, errors, state, chance or result, volume, close date, full criteria, and multiple-choice answers. Local snapshots are eventually consistent; selection refreshes a market from the API.
 - Related search uses two nontrivial title words, editable by the user. It is keyword matching, not semantic inference.
 - Account is Ernie. Existing Firefox sign-in does not give this server an API key. The user can use Manifold links in Firefox or connect a key locally. Never extract browser cookies.
-- Local API actions: preview and submit binary mana bets; draft and create binary markets; record evidence and resolve own binary markets. Other market types link to Manifold. No automated betting or autonomous resolution.
-- Draft checker highlights presence of common criteria sections. It cannot validate a theorem, judge evidence, or certify clarity.
+- Local API actions: preview and submit binary mana bets; draft and create public binary and multiple-choice markets (including independent `shouldAnswersSumToOne: false` answer lists and up to 5 topic `groupIds`); record evidence and resolve own binary markets. Other market types link to Manifold. No automated betting or autonomous resolution.
+- Draft checker highlights presence of common criteria sections and Manifold API length/count limits. It cannot validate a theorem, judge evidence, or certify clarity.
 - Action review binds an exact payload to a one-use, five-minute token. No writes are made during browsing, synchronization, draft saving, or text checks. Bet preview uses Manifold `dryRun`.
 
 ## Resolving closed markets — 2026-09-29
