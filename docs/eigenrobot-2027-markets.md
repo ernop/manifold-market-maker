@@ -23,8 +23,32 @@ Researched 2026-12-17 from tweet [`2133061101814157667`](https://x.com/eigenrobo
 
 The 18 attached screenshots show a two-prompt conversation with Astra 6.3 containing **89 tabular predictions** across 8 sections plus **1 unscored-table prose footnote** (20% on *"something happening that makes this entire list look embarrassingly provincial"*).
 
-### Unchecked context
-Public tweet endpoints (`api.fxtwitter.com`, `cdn.syndication.twimg.com`) return the root tweet, quoted chain, and all 18 full-resolution images, but do not expose reply threads, and Chrome remote debugging was unavailable during research. The 71 replies under `2133061101814157667` were not read; check them before publishing in case `@eigenrobot` already linked markets or posted specific resolution rules.
+### Verified reply thread findings (checked 2026-12-17 in Chrome + `api.fxtwitter.com`)
+All 12 `@eigenrobot` replies under `2133061101814157667` (plus timeline posts Dec 15–18) were inspected. `@eigenrobot` made no mention of creating markets on Manifold or Polymarket, and `@eigenrobot_feet` posted no replies.
+
+Key replies:
+- **Monthly AI oracle tracker (`2133213237126590825`, 2026-12-16 14:50 UTC):** Replying `"yup"` to `@the_pi_man`'s `"can you have it check on them every month as a progress report?"`, `@eigenrobot` posted a screenshot of his AI agent confirming **13 monthly check-ins** on the **1st of each month at 9:00 AM Central, January 1, 2027 through January 1, 2028 inclusive**, backed by `forecast-tracker-2027.md` (**245 entries, including 211 with probability estimates** — covering more of his chat than the 89 rows screenshotted in `2133061101814157667`). Each report outputs:
+  - `hits`, `partial hits`, `misses`, `outstanding` predictions and supporting evidence
+  - Whether AI progress is keeping pace with the assumed trajectory
+  - Notable surprises and reversals
+  - Final report (Jan 1, 2028): Brier scores and calibration by probability bucket, separating assumed trajectories, with original odds frozen.
+- **Item clarification (`2133064152948076678`):** On the 75% *"entire subdiscipline's central empirical results are substantially fraudulent"* row, `@eigenrobot` commented: `im actually shocked this is only 75% depending on how "fraudulent" is defined`.
+
+## Revision under review (2026-12-17): 1 binary market per item + monthly oracle
+
+- **Master review Google Sheet:** [https://docs.google.com/spreadsheets/d/1vCVgGMFmeKt4yq6Mrqwxz2fuYS4gAuwRHLf2dlwguPA/edit](https://docs.google.com/spreadsheets/d/1vCVgGMFmeKt4yq6Mrqwxz2fuYS4gAuwRHLf2dlwguPA/edit) (`Markets` tab lists all 89 tabular items + 2 optional rows with `<= 120`-char `[@eigenrobot 2027] ...` binary titles, `Include?` dropdowns, verbatim text, topic tags, and live CPMM LP-loss formulas; `Summary` tab rolls up counts, upfront ante, and sensitivity).
+- **Verified Manifold LP / `initialProb` math (`backend/shared/src/create-contract-helpers.ts`, `common/src/payouts-fixed.ts`, `common/src/economy.ts`):**
+  - The creator **is** the initial LP on Manifold: on YES/NO resolution, remaining resolved pool value returns to `Ernie`; on `CANCEL` (N/A), 100% of the `100 mana` ante is refunded.
+  - Across all 89 binary markets (`8,900 mana` upfront ante; mean Astra probability `75.8%`):
+    - If true hit rate is `25%`: seeding at Astra % loses ~`3,922 mana` expected LP vs `1,192 mana` at 50% (+`2,729 mana` extra subsidy).
+    - If true hit rate is `40%` (or `Astra/2`): seeding at Astra % loses ~`2,323–2,420 mana` vs `180–373 mana` at 50% (+`2,047–2,143 mana` extra subsidy).
+    - If Astra is calibrated: seeding at Astra % loses `0 mana` (saves `1,870 mana` vs 50%).
+  - Tier-0 unique bettor bonuses pay `6 mana` per unique trader per market (up to 50 traders/market): averaging 5 unique traders/market returns `2,670 mana`, roughly offsetting the extra subsidy of seeding at Astra's exact probabilities.
+- **Oracle resolution plan (assuming `@eigenrobot` never creates markets):**
+  - Target oracle: `@eigenrobot`'s published `forecast-tracker-2027.md` monthly reports, with the **January 1, 2028 (9:00 AM Central) final report** authoritative (handling mid-year reversals).
+  - Mapping: `hit` -> **YES**; `partial hit` -> **MKT** at its Brier weight (default **50%**); `miss` or still `outstanding` in the final Jan 1, 2028 report -> **NO**; explicitly excluded/N/A by the oracle -> **CANCEL (N/A)**.
+  - Betting close: **January 1, 2028, 00:00 UTC** (15 hours before the 9:00 AM Central final run).
+  - Unreported / silent-item rule (to confirm before publishing): either **strict N/A** (CANCEL with 100% ante refund if `@eigenrobot` never publishes a verdict or explicit "all other items missed" summary by March 31, 2028 UTC) or an explicit fallback rubric.
 
 ## Duplicate check and API constraints (2026-12-17)
 
