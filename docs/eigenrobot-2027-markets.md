@@ -37,7 +37,7 @@ Key replies:
 ## Revision under review (2026-12-17): 1 binary market per item + monthly oracle
 
 - **Master review Google Sheet (v2):** [https://docs.google.com/spreadsheets/d/1vCVgGMFmeKt4yq6Mrqwxz2fuYS4gAuwRHLf2dlwguPA/edit](https://docs.google.com/spreadsheets/d/1vCVgGMFmeKt4yq6Mrqwxz2fuYS4gAuwRHLf2dlwguPA/edit)
-  - `Markets` tab: all 89 tabular items (+ 2 optional rows) with `<= 120`-char `... eigenrobot2027` titles (max 103 chars), `Include?` dropdowns, untouched verbatim lowercase tweet text, comma-separated 5-tag specific/fun taglists (`eigenrobot 2027` + 1 section tag + 3 item-specific tags; zero `X (Twitter)` or `Technology`), short duplicated draft descriptions (no doxxing boilerplate), and Stage 1 LP-loss formulas.
+  - `Markets` tab: all 89 tabular items (+ 2 optional rows) with `<= 120`-char `... [eigenrobot 2027]` titles (max 106 chars), `Include?` dropdowns, untouched verbatim lowercase tweet text, comma-separated 5-tag specific/fun taglists (`eigenrobot 2027` + 1 section tag + 3 item-specific tags; zero `X (Twitter)` or `Technology`), short duplicated draft descriptions (no doxxing boilerplate), and Stage 1 LP-loss formulas.
   - `Topics` tab: all **167 unique specific tags** (**18 existing** verified Manifold topics with `groupId`/slug + **149 new** tight lowercase/acronym tags to create free via `POST https://api.manifold.markets/creategroup`, zero emojis, zero generic buckets like `X (Twitter)`, `Technology`, `AI Research`, `Mathematics`, `Macroeconomics`, `Scandals`, or `Academic Bloodbath`).
   - `Summary` tab: two-stage liquidity math (`100 mana` at launch → `+900 mana` at 24–48h = `1,000 mana` Tier 1 vs. `800 mana` existing-balance Tier 0) and `\$0.01/mana` USD totals.
 - **Settled design choices (2026-12-17):**
