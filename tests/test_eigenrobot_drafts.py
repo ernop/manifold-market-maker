@@ -236,10 +236,31 @@ class EigenrobotDraftSeriesTests(unittest.TestCase):
             status, err = get_json('/api/draft?name=../settings')
             self.assertEqual(status, 400)
             self.assertEqual(err['code'], 'invalid_request')
+
+            app.api.search_groups.return_value = [{'id': 'g1', 'name': 'ai journalism', 'slug': 'ai-journalism', 'totalMembers': 1}]
+            status, groups = get_json('/api/groups?q=journalism&limit=5')
+            self.assertEqual(status, 200)
+            self.assertEqual(groups['groups'][0]['slug'], 'ai-journalism')
+            app.api.search_groups.assert_called_once_with('journalism', limit=5)
         finally:
             server.shutdown()
             server.server_close()
             thread.join()
+
+    def test_add_liquidity_prepare_validates_and_never_writes_upstream(self):
+        app = Application.__new__(Application)
+        app.settings = {'username': 'ernie'}
+        app.api = Mock()
+        app.previews = {}
+        app.identity = Mock(return_value={'id': 'ernie-id', 'username': 'Ernie'})
+        app.detail = Mock(return_value={'id': 'm1', 'question': 'Test?', 'token': 'MANA', 'isResolved': False, 'closeTime': FUTURE_CLOSE_MS})
+        preview = app.prepare({'kind': 'add_liquidity', 'marketId': 'm1', 'amount': 900})
+        self.assertEqual(app.previews[preview['token']]['path'], 'market/m1/add-liquidity')
+        self.assertEqual(app.previews[preview['token']]['payload'], {'amount': 900})
+        app.api.request.assert_not_called()
+
+        with self.assertRaises(ValueError):
+            app.prepare({'kind': 'add_liquidity', 'marketId': 'm1', 'amount': 0})
 
 
 if __name__ == '__main__':

@@ -240,6 +240,18 @@ class Application:
             payload, creation_cost = build_create_market_payload(data)
             path = 'market'
             summary = {**payload, 'creationCostMana': creation_cost}
+        elif kind == 'add_liquidity':
+            market = self.detail(data['marketId'])
+            if market.get('token', 'MANA') != 'MANA':
+                raise ValueError('Only mana markets support local liquidity top-up.')
+            if market.get('isResolved') or (market.get('closeTime') or float('inf')) <= time.time() * 1000:
+                raise ValueError('This market is closed or resolved.')
+            amount = float(data['amount'])
+            if not math.isfinite(amount) or amount < 1:
+                raise ValueError('Enter a finite mana amount of at least 1.')
+            payload = {'amount': int(amount) if amount.is_integer() else amount}
+            path = 'market/' + market['id'] + '/add-liquidity'
+            summary = {'question': market['question'], 'marketId': market['id'], 'amount': payload['amount']}
         elif kind == 'resolve':
             market = self.detail(data['marketId'])
             if market['creatorId'] != account['id'] or market['outcomeType'] != 'BINARY' or market.get('isResolved'):
@@ -344,6 +356,10 @@ def make_handler(app: Application):
                     return self.respond(app.detail(path.split('/')[-1]))
                 if path == '/api/review':
                     return self.respond(app.review.board())
+                if path == '/api/groups':
+                    term = query.get('q', '')[:120]
+                    limit = max(1, min(50, int(query.get('limit', 15))))
+                    return self.respond({'groups': app.api.search_groups(term, limit=limit)})
                 if path == '/api/account':
                     return self.respond(app.identity())
                 if path == '/api/drafts':

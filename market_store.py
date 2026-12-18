@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 API = 'https://api.manifold.markets/v0/'
+API_ROOT = 'https://api.manifold.markets/'
 
 def normalize(text: str) -> str:
     return ' '.join(re.findall(r'\w+', unicodedata.normalize('NFKD', text).casefold()))
@@ -24,10 +25,11 @@ class Manifold:
         self.settings = settings
         self.lock = threading.Lock()
         self.last_request = 0.0
+        self.group_cache = OrderedDict()
 
     def request(self, path: str, params: dict | None = None, body: dict | None = None,
-                authenticated: bool = False) -> dict | list:
-        url = API + path + ('?' + urlencode(params) if params else '')
+                authenticated: bool = False, *, root: str = API) -> dict | list:
+        url = root + path + ('?' + urlencode(params) if params else '')
         headers = {'User-Agent': 'ernie-local-manifold/1.0', 'Content-Type': 'application/json'}
         if authenticated:
             key = self.settings.get('api_key', '')
@@ -57,6 +59,28 @@ class Manifold:
                     time.sleep(2 ** attempt)
                     continue
                 raise ValueError(f'Manifold request failed: {url} — {error}. Writes are never retried automatically; check Manifold before retrying.') from error
+
+    def search_groups(self, term: str, limit: int = 20) -> list[dict]:
+        query = term.strip()
+        if not query:
+            return []
+        bounded_limit = max(1, min(50, int(limit)))
+        cache_key = (query.casefold(), bounded_limit)
+        now = time.monotonic()
+        cached = self.group_cache.get(cache_key)
+        if cached and now - cached[0] < 300:
+            self.group_cache.move_to_end(cache_key)
+            return cached[1]
+        data = self.request('search-groups', {'term': query, 'limit': bounded_limit, 'type': 'lite'}, root=API_ROOT)
+        groups = [
+            {'id': g['id'], 'name': g['name'], 'slug': g['slug'], 'totalMembers': g.get('totalMembers', 0)}
+            for g in (data.get('lite') or data.get('full') or [])
+            if isinstance(g, dict) and g.get('id')
+        ]
+        self.group_cache[cache_key] = (now, groups)
+        while len(self.group_cache) > 200:
+            self.group_cache.popitem(last=False)
+        return groups
 
 class MarketStore:
     def __init__(self, directory: Path, api: Manifold):

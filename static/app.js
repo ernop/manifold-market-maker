@@ -408,6 +408,30 @@ $('draft-select').addEventListener('change', () => { $('draft-name').value = $('
 for (const id of ['draft-outcome-type', 'draft-add-answers']) $(id).addEventListener('change', updateDraftUI);
 for (const id of ['draft-question', 'draft-answers']) $(id).addEventListener('input', updateDraftUI);
 $('draft-group-ids').addEventListener('input', () => { $('draft-group-names').textContent = ''; });
+async function searchTopics() {
+  const q = $('topic-search').value.trim();
+  if (!q) { $('topic-results').replaceChildren(); return; }
+  const data = await api('/api/groups?q=' + encodeURIComponent(q) + '&limit=12');
+  if (!data.groups.length) {
+    $('topic-results').replaceChildren(element('span', `No existing Manifold topics match "${q}" (can be created via /creategroup).`, 'draft-hint'));
+    return;
+  }
+  $('topic-results').replaceChildren(...data.groups.map(group => {
+    const chip = button(`${group.name} (${group.totalMembers}) +`, () => {
+      const ids = parsedGroupIds();
+      if (ids.includes(group.id)) { notice(`Topic "${group.name}" is already attached.`); return; }
+      if (ids.length >= 5) { notice('Manifold allows at most 5 topic groupIds per market.'); return; }
+      ids.push(group.id);
+      $('draft-group-ids').value = ids.join(', ');
+      notice(`Added topic "${group.name}" (${group.id}).`);
+    });
+    chip.className = 'topic-chip';
+    chip.title = `${group.slug} · ${group.id}`;
+    return chip;
+  }));
+}
+$('topic-search-btn').addEventListener('click', () => run(searchTopics));
+$('topic-search').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); run(searchTopics); } });
 $('load-draft').addEventListener('click', () => run(loadDraft));
 $('save-draft').addEventListener('click', () => run(async () => {
   const name = $('draft-name').value.trim();

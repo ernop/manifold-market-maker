@@ -36,19 +36,24 @@ Key replies:
 
 ## Revision under review (2026-12-17): 1 binary market per item + monthly oracle
 
-- **Master review Google Sheet:** [https://docs.google.com/spreadsheets/d/1vCVgGMFmeKt4yq6Mrqwxz2fuYS4gAuwRHLf2dlwguPA/edit](https://docs.google.com/spreadsheets/d/1vCVgGMFmeKt4yq6Mrqwxz2fuYS4gAuwRHLf2dlwguPA/edit) (`Markets` tab lists all 89 tabular items + 2 optional rows with `<= 120`-char `[@eigenrobot 2027] ...` binary titles, `Include?` dropdowns, verbatim text, topic tags, and live CPMM LP-loss formulas; `Summary` tab rolls up counts, upfront ante, and sensitivity).
-- **Verified Manifold LP / `initialProb` math (`backend/shared/src/create-contract-helpers.ts`, `common/src/payouts-fixed.ts`, `common/src/economy.ts`):**
-  - The creator **is** the initial LP on Manifold: on YES/NO resolution, remaining resolved pool value returns to `Ernie`; on `CANCEL` (N/A), 100% of the `100 mana` ante is refunded.
-  - Across all 89 binary markets (`8,900 mana` upfront ante; mean Astra probability `75.8%`):
-    - If true hit rate is `25%`: seeding at Astra % loses ~`3,922 mana` expected LP vs `1,192 mana` at 50% (+`2,729 mana` extra subsidy).
-    - If true hit rate is `40%` (or `Astra/2`): seeding at Astra % loses ~`2,323–2,420 mana` vs `180–373 mana` at 50% (+`2,047–2,143 mana` extra subsidy).
-    - If Astra is calibrated: seeding at Astra % loses `0 mana` (saves `1,870 mana` vs 50%).
-  - Tier-0 unique bettor bonuses pay `6 mana` per unique trader per market (up to 50 traders/market): averaging 5 unique traders/market returns `2,670 mana`, roughly offsetting the extra subsidy of seeding at Astra's exact probabilities.
-- **Oracle resolution plan (assuming `@eigenrobot` never creates markets):**
-  - Target oracle: `@eigenrobot`'s published `forecast-tracker-2027.md` monthly reports, with the **January 1, 2028 (9:00 AM Central) final report** authoritative (handling mid-year reversals).
-  - Mapping: `hit` -> **YES**; `partial hit` -> **MKT** at its Brier weight (default **50%**); `miss` or still `outstanding` in the final Jan 1, 2028 report -> **NO**; explicitly excluded/N/A by the oracle -> **CANCEL (N/A)**.
-  - Betting close: **January 1, 2028, 00:00 UTC** (15 hours before the 9:00 AM Central final run).
-  - Unreported / silent-item rule (to confirm before publishing): either **strict N/A** (CANCEL with 100% ante refund if `@eigenrobot` never publishes a verdict or explicit "all other items missed" summary by March 31, 2028 UTC) or an explicit fallback rubric.
+- **Master review Google Sheet (v2):** [https://docs.google.com/spreadsheets/d/1vCVgGMFmeKt4yq6Mrqwxz2fuYS4gAuwRHLf2dlwguPA/edit](https://docs.google.com/spreadsheets/d/1vCVgGMFmeKt4yq6Mrqwxz2fuYS4gAuwRHLf2dlwguPA/edit)
+  - `Markets` tab: all 89 tabular items (+ 2 optional rows) with `<= 120`-char `[@eigenrobot 2027] ...` titles, `Include?` dropdowns, untouched verbatim lowercase tweet text, 5-tag specific/fun taglists (`eigenrobot 2027` + 1 section tag + 3 item-specific tags; zero `X (Twitter)` or `Technology`), short duplicated draft descriptions (no doxxing boilerplate), and Stage 1 LP-loss formulas.
+  - `Topics` tab: all **200 unique specific tags** (**99 existing** verified Manifold topics with `groupId`/slug + **101 new** fun tags to create free via `POST https://api.manifold.markets/creategroup`).
+  - `Summary` tab: two-stage liquidity math (`100 mana` at launch → `+900 mana` at 24–48h = `1,000 mana` Tier 1 vs. `800 mana` existing-balance Tier 0) and `\$0.01/mana` USD totals.
+- **Settled design choices (2026-12-17):**
+  - **Format & cadence:** 1 binary market per item (all 89), launched in batches of 5 spaced 5 minutes apart (~90 min total), seeded at Astra 6.3's exact tweet probabilities (30%–95%).
+  - **Two-stage equal liquidity:** Launch at `100 mana` each (`8,900 mana` total) so bots only bleed ~`3,922 mana` (~\$39 at `q = 25%`) instead of ~`39,220 mana` (~\$392); 24–48h later, top up equally via `POST /v0/market/{id}/add-liquidity` (`+900 mana` → `1,000 mana` Tier 1 with `20 mana`/unique-trader bonus, requiring ~`17k–20k` extra mana / `\$170–\$200` on top of Ernie's `72,202 mana`; or `+700 mana` → `800 mana` Tier 0 for `\$0` extra cash).
+  - **Resolution (no fake `0/50/100`):**
+    - **Instant early `YES` (100%):** Resolves YES immediately if `@eigenrobot` (or his published monthly tracker) explicitly marks the item hit / happened / DONE (7-day check for clear typos).
+    - **End-of-year (after Jan 1, 2028 final check-in):** Resolves **NO (0%)** if marked a miss, or to any explicit score his report gives. If marked partial, omitted, or `@eigenrobot` goes MIA by Jan 15, 2028, query the current flagship OpenAI **Astra** model (neutral factual prompt with 2027 evidence, **no `eigenprompt`**) for the actual state of play (`0%–100%`) and resolve to that percentage.
+  - **Cover banners:** After creation, generate and upload a unique `< 1 MiB` AI cover image for each market using the existing [banner_uploader/upload.mjs](../data/banner_uploader/upload.mjs) Chrome pipeline.
+  - **Monthly reminders:** Track `@eigenrobot`'s 13 monthly check-ins (1st of each month, Jan 1, 2027 – Jan 1, 2028, 9:00 AM Central).
+- **Verified Manifold pricing & mechanics (`common/src/economy.ts`, `common/src/tier.ts`, `backend/api/src/add-liquidity.ts`, `backend/shared/src/create-contract-helpers.ts`):**
+  - Card price: **1 mana = \$0.01 USD** (flat 100 mana/\$1; crypto checkout disabled since 2026-10-23).
+  - Creator is the initial LP; `POST /v0/market/{id}/add-liquidity` increments `totalLiquidity` cleanly; `CANCEL` refunds 100% of ante.
+  - Tier thresholds: `liquidityTiers = [100, 1000, 10000, 100000]` with unique-bettor bonuses `[6, 20, 30, 40]` mana/trader (up to 50 traders/market).
+  - Topic search: `GET https://api.manifold.markets/search-groups?term=...&type=lite` (exposed locally at `GET /api/groups?q=...` on `mm.localhost`); new topics via `POST https://api.manifold.markets/creategroup` (0 mana).
+- **External model review (2026-12-17 via `llm-kit`):** Queried both `gpt-6.3-astra` and `gemini-4-argon`; adopted Argon's two-stage liquidity top-up trick, both models' recommendation against `eigenprompt` for fallback grading, and Astra/Argon's live divergence leaderboard / Day-7 Brier meta-market concept.
 
 ## Duplicate check and API constraints (2026-12-17)
 
