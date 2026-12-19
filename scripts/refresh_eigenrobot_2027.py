@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""Refresh live Manifold Markets data & sparklines for fuseki.net/eigenrobot-2027/.
+
+Uses only Python standard library. Queries Manifold's public read-only API at
+<= 0.3s intervals with incremental per-market bet caching so steady-state runs
+make only 1 request when no new bets arrived. Writes data.json atomically.
+
+Usage:
+  python3 scripts/refresh_eigenrobot_2027.py --build-site data/eigenrobot_2027_site
+  python3 scripts/refresh_eigenrobot_2027.py --data-out /srv/fuseki-static/eigenrobot-2027/data.json --cache /var/lib/eigenrobot-2027/cache.json
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import re
+import shutil
+import time
+import unicodedata
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+API_BASE = 'https://api.manifold.markets/v0/'
+USER_AGENT = 'fuseki-eigenrobot-2027/1.0 (+https://fuseki.net/eigenrobot-2027/)'
+DEFAULT_MIN_INTERVAL_SEC = 0.35
+MAX_SPARKLINE_POINTS = 120
+
+
+def normalize_question(text: str) -> str:
+    return ' '.join(re.findall(r'\w+', unicodedata.normalize('NFKD', text).casefold()))
+
+
+class ManifoldReader:
+    def __init__(self, min_interval_sec: float = DEFAULT_MIN_INTERVAL_SEC):
+        self.min_interval_sec = max(0.25, float(min_interval_sec))
+        self._last_request = 0.0
+        self.request_count = 0
+
+    def get_json(self, path: str, params: dict | None = None) -> dict | list:
+        url = API_BASE + path + ('?' + urlencode(params) if params else '')
+        elapsed = time.monotonic() - self._last_request
+        if elapsed < self.min_interval_sec:
+            time.sleep(self.min_interval_sec - elapsed)
+        self._last_request = time.monotonic()
+        self.request_count += 1
+        req = Request(url, headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'})
+        try:
+            with urlopen(req, timeout=30) as resp:
+                return json.load(resp)
+        except HTTPError as err:
+            if err.code == 429 and err.headers.get('Retry-After'):
+                delay = min(60.0, max(1.0, float(err.headers['Retry-After'])))
+                time.sleep(delay)
+                self._last_request = time.monotonic()
+                self.request_count += 1
+                with urlopen(req, timeout=30) as resp:
+                    return json.load(resp)
+            body = err.read().decode('utf-8', errors='replace')[:400]
+            raise RuntimeError(f'Manifold GET {url} failed with HTTP {err.code}: {body}') from err
+
+    def fetch_creator_markets(self, user_id: str) -> list[dict]:
+        # Paginate cleanly in case the creator has >1000 lifetime markets.
+        markets: list[dict] = []
+        before: str | None = None
+        while True:
+            params: dict[str, object] = {'userId': user_id, 'limit': 1000}
+            if before:
+                params['before'] = before
+            page = self.get_json('markets', params)
+            if not isinstance(page, list):
+                raise RuntimeError('Unexpected non-list response from /v0/markets')
+            if not page:
+                break
+            markets.extend(page)
+            if len(page) < 1000:
+                break
+            next_before = page[-1].get('id')
+            if not next_before or next_before == before:
+                break
+            before = str(next_before)
+        return markets
+
+    def fetch_bets_since(self, contract_id: str, after_time_ms: int | None = None) -> list[dict]:
+        all_bets: list[dict] = []
+        cursor_after = after_time_ms
+        while True:
+            params: dict[str, object] = {
+                'contractId': contract_id,
+                'order': 'asc',
+                'limit': 1000,
+            }
+            if cursor_after is not None:
+                params['afterTime'] = int(cursor_after)
+            page = self.get_json('bets', params)
+            if not isinstance(page, list):
+                raise RuntimeError(f'Unexpected non-list response from /v0/bets for {contract_id}')
+            if not page:
+                break
+            all_bets.extend(page)
+            if len(page) < 1000:
+                break
+            last_ts = page[-1].get('createdTime')
+            if last_ts is None or (cursor_after is not None and int(last_ts) <= int(cursor_after)):
+                break
+            cursor_after = int(last_ts)
+        return all_bets
+
+
+def extract_prob_points(bets: list[dict]) -> list[list[float | int]]:
+    """Keep real probability transitions from raw Manifold bet records."""
+    points: list[list[float | int]] = []
+    for bet in bets:
+        ts = bet.get('createdTime')
+        p_after = bet.get('probAfter')
+        p_before = bet.get('probBefore')
+        if ts is None or p_after is None:
+            continue
+        # Skip zero-movement fill/limit-order bookkeeping rows.
+        if p_before is not None and abs(float(p_after) - float(p_before)) < 1e-6:
+            continue
+        pct = round(float(p_after) * 100.0, 1)
+        ts_i = int(ts)
+        if points and points[-1][0] == ts_i:
+            points[-1][1] = pct
+        else:
+            points.append([ts_i, pct])
+    return points
+
+
+def downsample_sparkline(points: list[list[float | int]], max_points: int = MAX_SPARKLINE_POINTS) -> list[list[float | int]]:
+    """Bucket min-max downsampling that always preserves start, end, and extrema."""
+    if len(points) <= max_points:
+        return points
+    first = points[0]
+    last = points[-1]
+    interior = points[1:-1]
+    bucket_count = max(1, (max_points - 2) // 2)
+    step = len(interior) / bucket_count
+    sampled: list[list[float | int]] = [first]
+    for i in range(bucket_count):
+        start = int(i * step)
+        end = int((i + 1) * step) if i + 1 < bucket_count else len(interior)
+        chunk = interior[start:end]
+        if not chunk:
+            continue
+        lo = min(chunk, key=lambda pt: pt[1])
+        hi = max(chunk, key=lambda pt: pt[1])
+        if lo[0] <= hi[0]:
+            sampled.append(lo)
+            if hi is not lo:
+                sampled.append(hi)
+        else:
+            sampled.append(hi)
+            if lo is not hi:
+                sampled.append(lo)
+    sampled.append(last)
+    return sampled
+
+
+def build_sparkline(
+    created_time_ms: int,
+    initial_prob_pct: float,
+    bet_points: list[list[float | int]],
+    current_prob_pct: float,
+    now_ms: int,
+) -> list[list[float | int]]:
+    series: list[list[float | int]] = [[int(created_time_ms), round(float(initial_prob_pct), 1)]]
+    for ts, pct in bet_points:
+        if ts < created_time_ms:
+            continue
+        if series[-1][0] == ts:
+            series[-1][1] = pct
+        else:
+            series.append([ts, pct])
+    cur_rounded = round(float(current_prob_pct), 1)
+    if now_ms > series[-1][0]:
+        series.append([int(now_ms), cur_rounded])
+    else:
+        series[-1][1] = cur_rounded
+    return downsample_sparkline(series)
+
+
+def build_snapshot(
+    catalog: dict,
+    live_markets: list[dict],
+    bet_cache: dict,
+    reader: ManifoldReader | None,
+    now_ms: int | None = None,
+) -> tuple[dict, dict]:
+    """Join canonical 89-item catalog with live Manifold market state and cached bet series."""
+    now = int(now_ms if now_ms is not None else time.time() * 1000)
+    by_norm_q: dict[str, dict] = {}
+    by_url: dict[str, dict] = {}
+    for m in live_markets:
+        q = m.get('question') or ''
+        if q:
+            by_norm_q[normalize_question(q)] = m
+        u = m.get('url') or ''
+        if u:
+            by_url[u.rstrip('/')] = m
+
+    updated_cache = dict(bet_cache)
+    rows = []
+    live_count = 0
+    traded_count = 0
+    total_volume = 0.0
+    total_liquidity = 0.0
+    sum_traders = 0
+    gaps: list[float] = []
+    abs_gaps: list[float] = []
+
+    for item in catalog['items']:
+        matched = by_norm_q.get(normalize_question(item['marketQuestion']))
+        if not matched and item.get('knownUrl'):
+            matched = by_url.get(str(item['knownUrl']).rstrip('/'))
+
+        astra_latest = float(item['astraLatest'])
+        base = {
+            'id': item['id'],
+            'section': item['section'],
+            'title': item['title'],
+            'verbatim': item['verbatim'],
+            'tags': item.get('tags', []),
+            'astraInitial': float(item['astraInitial']),
+            'astraLatest': astra_latest,
+            'astraHistory': item.get('astraHistory', []),
+        }
+
+        if not matched:
+            rows.append({
+                **base,
+                'live': False,
+                'marketId': None,
+                'slug': None,
+                'url': None,
+                'probability': None,
+                'gap': None,
+                'absGap': None,
+                'traders': None,
+                'volume': None,
+                'liquidity': None,
+                'createdTime': None,
+                'lastBetTime': None,
+                'closeTime': None,
+                'isResolved': False,
+                'resolution': None,
+                'resolutionProbability': None,
+                'moveCount': 0,
+                'sparkline': [],
+            })
+            continue
+
+        live_count += 1
+        market_id = str(matched['id'])
+        created_ms = int(matched.get('createdTime') or now)
+        last_bet_ms = matched.get('lastBetTime')
+        last_bet_ms = int(last_bet_ms) if last_bet_ms is not None else None
+        traders = int(matched.get('uniqueBettorCount') or 0)
+        volume = round(float(matched.get('volume') or 0.0), 1)
+        liquidity = round(float(matched.get('totalLiquidity') or 0.0), 1)
+        is_resolved = bool(matched.get('isResolved'))
+        resolution = matched.get('resolution')
+        res_prob = matched.get('resolutionProbability')
+
+        if is_resolved and resolution == 'YES':
+            prob_pct = 100.0
+        elif is_resolved and resolution == 'NO':
+            prob_pct = 0.0
+        elif is_resolved and resolution == 'MKT' and res_prob is not None:
+            prob_pct = round(float(res_prob) * 100.0, 1)
+        else:
+            prob_pct = round(float(matched.get('probability') or 0.0) * 100.0, 1)
+
+        gap = round(prob_pct - astra_latest, 1)
+        abs_gap = round(abs(gap), 1)
+        gaps.append(gap)
+        abs_gaps.append(abs_gap)
+        total_volume += volume
+        total_liquidity += liquidity
+        sum_traders += traders
+        if traders > 0:
+            traded_count += 1
+
+        cached_entry = updated_cache.get(market_id) or {'lastBetTime': None, 'points': []}
+        points: list[list[float | int]] = list(cached_entry.get('points') or [])
+        cached_last_bet = cached_entry.get('lastBetTime')
+
+        needs_bets = (
+            reader is not None
+            and (traders > 0 or volume > 0)
+            and (last_bet_ms is None or cached_last_bet is None or last_bet_ms > int(cached_last_bet))
+        )
+        if needs_bets:
+            new_bets = reader.fetch_bets_since(market_id, after_time_ms=cached_last_bet)
+            new_pts = extract_prob_points(new_bets)
+            if new_pts:
+                last_ts = points[-1][0] if points else -1
+                for pt in new_pts:
+                    if pt[0] > last_ts:
+                        points.append(pt)
+                        last_ts = pt[0]
+                    elif pt[0] == last_ts and points:
+                        points[-1][1] = pt[1]
+            max_seen = last_bet_ms
+            if new_bets:
+                max_seen = max([int(b['createdTime']) for b in new_bets if b.get('createdTime') is not None] + ([max_seen] if max_seen else [0]))
+            updated_cache[market_id] = {'lastBetTime': max_seen, 'points': points}
+        elif market_id not in updated_cache:
+            updated_cache[market_id] = {'lastBetTime': last_bet_ms, 'points': points}
+
+        sparkline = build_sparkline(created_ms, float(item['astraInitial']), points, prob_pct, now)
+
+        rows.append({
+            **base,
+            'live': True,
+            'marketId': market_id,
+            'slug': matched.get('slug'),
+            'url': matched.get('url'),
+            'probability': prob_pct,
+            'gap': gap,
+            'absGap': abs_gap,
+            'traders': traders,
+            'volume': volume,
+            'liquidity': liquidity,
+            'createdTime': created_ms,
+            'lastBetTime': last_bet_ms,
+            'closeTime': matched.get('closeTime'),
+            'isResolved': is_resolved,
+            'resolution': resolution,
+            'resolutionProbability': round(float(res_prob) * 100.0, 1) if res_prob is not None else None,
+            'moveCount': len(points),
+            'sparkline': sparkline,
+        })
+
+    snapshot = {
+        'generatedAt': datetime.datetime.fromtimestamp(now / 1000.0, datetime.timezone.utc).isoformat(),
+        'generatedAtMs': now,
+        'series': catalog['series'],
+        'sourceTweetUrl': catalog['sourceTweetUrl'],
+        'trackerTweetUrl': catalog['trackerTweetUrl'],
+        'manifoldTopicUrl': catalog['manifoldTopicUrl'],
+        'summary': {
+            'liveCount': live_count,
+            'totalCount': len(catalog['items']),
+            'tradedCount': traded_count,
+            'sumTraders': sum_traders,
+            'totalVolume': round(total_volume, 1),
+            'totalLiquidity': round(total_liquidity, 1),
+            'avgGap': round(sum(gaps) / len(gaps), 1) if gaps else None,
+            'avgAbsGap': round(sum(abs_gaps) / len(abs_gaps), 1) if abs_gaps else None,
+        },
+        'items': rows,
+    }
+    return snapshot, updated_cache
+
+
+def write_json_atomic(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + f'.tmp.{os.getpid()}')
+    tmp.write_text(json.dumps(payload, separators=(',', ':')) + '\n', encoding='utf-8')
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def main() -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+    default_src = repo_root / 'public_pages' / 'eigenrobot-2027'
+
+    parser = argparse.ArgumentParser(description='Refresh live Manifold data for fuseki.net/eigenrobot-2027/')
+    parser.add_argument('--catalog', type=Path, default=default_src / 'catalog.json')
+    parser.add_argument('--source-dir', type=Path, default=default_src)
+    parser.add_argument('--build-site', type=Path, help='Copy index.html/app.css/app.js and write data.json into this directory')
+    parser.add_argument('--data-out', type=Path, help='Write only data.json to this path')
+    parser.add_argument('--cache', type=Path, default=repo_root / 'data' / 'eigenrobot_2027_bet_cache.json')
+    parser.add_argument('--min-interval', type=float, default=DEFAULT_MIN_INTERVAL_SEC)
+    args = parser.parse_args()
+
+    if not args.build_site and not args.data_out:
+        parser.error('Provide --build-site <dir> or --data-out <path>')
+
+    catalog = json.loads(args.catalog.read_text(encoding='utf-8'))
+    bet_cache = json.loads(args.cache.read_text(encoding='utf-8')) if args.cache.exists() else {}
+
+    reader = ManifoldReader(min_interval_sec=args.min_interval)
+    live_markets = reader.fetch_creator_markets(catalog['creatorUserId'])
+    snapshot, updated_cache = build_snapshot(catalog, live_markets, bet_cache, reader)
+
+    args.cache.parent.mkdir(parents=True, exist_ok=True)
+    tmp_cache = args.cache.with_suffix(args.cache.suffix + f'.tmp.{os.getpid()}')
+    tmp_cache.write_text(json.dumps(updated_cache, separators=(',', ':')) + '\n', encoding='utf-8')
+    os.replace(tmp_cache, args.cache)
+
+    if args.build_site:
+        args.build_site.mkdir(parents=True, exist_ok=True)
+        for asset in ('index.html', 'app.css', 'app.js'):
+            src_file = args.source_dir / asset
+            dst_file = args.build_site / asset
+            shutil.copy2(src_file, dst_file)
+            os.chmod(dst_file, 0o644)
+        write_json_atomic(args.build_site / 'data.json', snapshot)
+        print(f"Built static site in {args.build_site}")
+
+    if args.data_out:
+        write_json_atomic(args.data_out, snapshot)
+        print(f"Wrote live data to {args.data_out}")
+
+    s = snapshot['summary']
+    print(
+        f"Live: {s['liveCount']}/{s['totalCount']} ({s['tradedCount']} traded) | "
+        f"sumTraders={s['sumTraders']} | vol=M{s['totalVolume']:.0f} | "
+        f"avgGap={s['avgGap']} pp | API requests={reader.request_count}"
+    )
+
+
+if __name__ == '__main__':
+    main()
