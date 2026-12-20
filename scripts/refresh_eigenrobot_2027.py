@@ -223,6 +223,7 @@ def build_snapshot(
             'id': item['id'],
             'section': item['section'],
             'title': item['title'],
+            'displayTitle': item.get('displayTitle') or item['title'],
             'verbatim': item['verbatim'],
             'tags': item.get('tags', []),
             'astraInitial': float(item['astraInitial']),
@@ -412,7 +413,7 @@ def main() -> None:
     print(
         f"Live: {s['liveCount']}/{s['totalCount']} ({s['tradedCount']} traded) | "
         f"sumTraders={s['sumTraders']} | vol=M{s['totalVolume']:.0f} | "
-        f"avgGap={s['avgGap']} pp | API requests={reader.request_count}"
+        f"avgGap={s['avgGap']}% | API requests={reader.request_count}"
     )
 
 

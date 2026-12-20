@@ -1,16 +1,22 @@
 :root {
     --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-serif: "Vollkorn", Georgia, serif;
     --bg: #ffffff;
-    --surface: #f8fafc;
-    --ink: #20242a;
-    --muted: #59636e;
-    --border: #dfe4ea;
-    --border-soft: #edf1f5;
+    --surface: #f7f8fa;
+    --ink: #111111;
+    --ink-soft: #2c323a;
+    --muted: #5c6672;
+    --border: #dfe3e8;
+    --border-soft: #ebeff3;
+    --fuseki-rule: #e8e8e8;
     --link: #0366d6;
-    --pos: #157347;
-    --neg: #b42318;
-    --astra-line: #b45309;
-    --plum-bar: rgba(128, 56, 130, 0.14);
+    --visited: #551a8b;
+    /* Manifold Markets semantic cues */
+    --mm-indigo: #4338ca;
+    --mm-indigo-soft: rgba(67, 56, 202, 0.11);
+    --mm-teal: #0f766e;
+    --mm-no: #b91c1c;
+    --astra-amber: #b45309;
     color-scheme: light;
 }
 
@@ -24,8 +30,8 @@ html, body {
     background: var(--bg);
     color: var(--ink);
     font-family: var(--font-sans);
-    font-size: 15px;
-    line-height: 1.5;
+    font-size: 16px;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
 }
 
@@ -38,13 +44,8 @@ a:hover {
     text-decoration: underline;
 }
 
-code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.9em;
-    background: var(--surface);
-    border: 1px solid var(--border-soft);
-    border-radius: 3px;
-    padding: 0.05em 0.3em;
+.static-article a:visited {
+    color: var(--visited);
 }
 
 .page-wrap {
@@ -53,8 +54,10 @@ code {
     padding: 0 20px;
 }
 
+/* Fuseki.net masthead: quiet Vollkorn serif + thin rule below */
 .site-bar {
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--fuseki-rule);
+    margin-bottom: 1.5em;
     background: var(--bg);
 }
 
@@ -63,67 +66,79 @@ code {
     align-items: baseline;
     justify-content: space-between;
     gap: 16px;
-    padding-top: 14px;
-    padding-bottom: 12px;
 }
 
-.site-brand {
-    font-size: 1.25rem;
-    font-weight: 700;
-    color: var(--ink);
-    letter-spacing: -0.02em;
+h1.site-header {
+    font-family: var(--font-serif);
+    font-size: 1.3em;
+    font-weight: normal;
+    margin: 0;
+    padding: 0.5em 0;
+    line-height: 1.3;
 }
 
-.site-brand:hover {
-    text-decoration: none;
+h1.site-header a,
+h1.site-header a:visited {
     color: var(--link);
 }
 
-.site-hub-link {
+.mm-hub-link,
+.mm-hub-link:visited {
     font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--mm-indigo);
     white-space: nowrap;
 }
 
-main.page-wrap {
-    padding-top: 28px;
-    padding-bottom: 40px;
+.mm-hub-link:hover {
+    text-decoration: underline;
 }
 
-.intro h1 {
-    margin: 0 0 8px;
-    font-size: clamp(1.65rem, 3.2vw, 2.2rem);
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    line-height: 1.2;
+main.page-wrap {
+    padding-bottom: 16px;
+}
+
+/* Match fuseki.net article H1 & post-meta scale */
+.intro h1.page-title {
+    font-family: var(--font-serif);
+    font-size: clamp(1.9rem, 3.6vw, 2.4em);
+    font-weight: normal;
+    letter-spacing: -0.5px;
+    line-height: 1.1;
+    margin: 0 0 6px;
+    color: var(--ink);
+}
+
+.post-meta {
+    margin: 0 0 14px;
+    font-size: 0.88rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
 }
 
 .lead {
     margin: 0 0 20px;
-    max-width: 820px;
-    color: var(--muted);
-    font-size: 1rem;
+    max-width: 54em;
+    color: var(--ink-soft);
+    font-size: 0.98rem;
     line-height: 1.55;
 }
 
+/* Editorial summary strip: clean horizontal rules instead of dashboard card */
 .summary-strip {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px 26px;
-    padding: 11px 14px;
+    gap: 12px 32px;
+    padding: 12px 0;
     margin-bottom: 16px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border-top: 1px solid var(--fuseki-rule);
+    border-bottom: 1px solid var(--fuseki-rule);
 }
 
 .stat {
     display: flex;
     flex-direction: column;
     gap: 1px;
-}
-
-.stat-updated {
-    margin-left: auto;
 }
 
 .stat-label {
@@ -134,12 +149,13 @@ main.page-wrap {
 }
 
 .stat-value {
-    font-size: 1rem;
+    font-size: 1.02rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--ink);
 }
 
+/* Controls: crisp Fuseki inputs with Manifold indigo active selection */
 .controls {
     display: flex;
     flex-wrap: wrap;
@@ -165,24 +181,25 @@ main.page-wrap {
 .pill {
     appearance: none;
     background: var(--bg);
-    color: var(--ink);
+    color: var(--ink-soft);
     border: 1px solid var(--border);
     border-radius: 4px;
     padding: 4px 10px;
     font-family: inherit;
     font-size: 0.84rem;
-    line-height: 1.3;
+    line-height: 1.35;
     cursor: pointer;
 }
 
 .pill:hover {
     background: var(--surface);
+    border-color: #c5cdd6;
 }
 
 .pill.active {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: #fff;
+    background: var(--mm-indigo);
+    border-color: var(--mm-indigo);
+    color: #ffffff;
 }
 
 .filter-inputs select,
@@ -216,43 +233,47 @@ main.page-wrap {
     margin-bottom: 12px;
     border: 1px solid #f5c2c7;
     background: #fff5f5;
-    color: var(--neg);
+    color: var(--mm-no);
     border-radius: 4px;
     font-size: 0.9rem;
 }
 
+/* Flat Fuseki table: horizontal scroll on narrow screens, top-aligned cells */
 .table-scroll {
     width: 100%;
     overflow-x: auto;
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border-top: 1px solid #cfd6de;
+    border-bottom: 1px solid #cfd6de;
     background: var(--bg);
 }
 
 .markets-table {
     width: 100%;
-    min-width: 1020px;
+    min-width: 1000px;
     border-collapse: collapse;
     table-layout: fixed;
     font-size: 0.9rem;
+    line-height: 1.42;
 }
 
-.col-id { width: 40px; }
+.col-id { width: 42px; }
 .col-pred { width: auto; }
-.col-sec { width: 114px; }
-.col-astra { width: 66px; }
-.col-market { width: 76px; }
-.col-gap { width: 84px; }
-.col-spark { width: 120px; }
-.col-traders { width: 86px; }
+.col-sec { width: 112px; }
+.col-astra { width: 64px; }
+.col-market { width: 74px; }
+.col-gap { width: 76px; }
+.col-spark { width: 118px; }
+.col-traders { width: 78px; }
 .col-volume { width: 84px; }
-.col-liq { width: 76px; }
+.col-liq { width: 74px; }
 
+/* Strict top alignment on every cell prevents wrapped rows from looking like
+   split mini-rows. One value per cell throughout. */
 .markets-table th,
 .markets-table td {
     padding: 8px 9px;
     border-bottom: 1px solid var(--border-soft);
-    vertical-align: middle;
+    vertical-align: top;
     font-variant-numeric: tabular-nums;
 }
 
@@ -262,9 +283,9 @@ main.page-wrap {
 
 .markets-table thead th {
     background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid #cfd6de;
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.03em;
@@ -289,7 +310,7 @@ main.page-wrap {
 }
 
 .markets-table th.sortable:hover {
-    background: #eef2f6;
+    background: #eef1f5;
     color: var(--ink);
 }
 
@@ -301,26 +322,30 @@ main.page-wrap {
     display: inline-block;
     margin-left: 3px;
     font-size: 0.72rem;
-    color: var(--link);
+    color: var(--mm-indigo);
 }
 
 .markets-table tbody tr:hover {
-    background: #f9fbfd;
+    background: #f9fafc;
 }
 
 .markets-table tbody tr.row-unlaunched {
     color: var(--muted);
-    background: #fcfdfe;
+    background: #fcfdfd;
 }
 
 .cell-id {
     color: var(--muted);
-    font-size: 0.84rem;
+    font-size: 0.85rem;
 }
 
 .cell-pred a {
     color: var(--ink);
     font-weight: 500;
+}
+
+.cell-pred a:visited {
+    color: var(--visited);
 }
 
 .cell-pred a:hover {
@@ -329,13 +354,13 @@ main.page-wrap {
 
 .ext-arrow {
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     margin-left: 4px;
 }
 
 .cell-sec {
     color: var(--muted);
-    font-size: 0.82rem;
+    font-size: 0.84rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -343,11 +368,11 @@ main.page-wrap {
 
 .cell-market {
     font-weight: 600;
-    color: var(--pos);
+    color: var(--mm-teal);
 }
 
 .cell-market.resolved-no {
-    color: var(--neg);
+    color: var(--mm-no);
 }
 
 .cell-market.muted,
@@ -361,11 +386,11 @@ main.page-wrap {
 }
 
 .gap-neg {
-    color: var(--neg);
+    color: var(--mm-no);
 }
 
 .gap-pos {
-    color: var(--pos);
+    color: var(--mm-teal);
 }
 
 .gap-zero {
@@ -380,17 +405,17 @@ main.page-wrap {
 .vol-wrap {
     position: relative;
     display: block;
-    padding: 1px 4px;
-    border-radius: 3px;
+    padding: 0 4px;
+    border-radius: 2px;
     overflow: hidden;
 }
 
 .vol-bar {
     position: absolute;
-    top: 0;
+    top: 1px;
     right: 0;
-    bottom: 0;
-    background: var(--plum-bar);
+    bottom: 1px;
+    background: var(--mm-indigo-soft);
     border-radius: 2px;
     pointer-events: none;
 }
@@ -400,9 +425,13 @@ main.page-wrap {
     z-index: 1;
 }
 
+.cell-spark {
+    padding-top: 7px !important;
+}
+
 .sparkline {
-    display: inline-block;
-    vertical-align: middle;
+    display: block;
+    margin: 0 auto;
     overflow: visible;
 }
 
@@ -413,23 +442,24 @@ main.page-wrap {
 }
 
 .table-footnote {
-    margin: 10px 2px 0;
-    font-size: 0.82rem;
+    margin: 10px 0 0;
+    font-size: 0.84rem;
     color: var(--muted);
 }
 
+/* Match fuseki.net centered footer */
 .site-footer {
-    border-top: 1px solid var(--border-soft);
-    padding-top: 16px;
-    padding-bottom: 32px;
-    font-size: 0.84rem;
+    margin-top: 3em;
+    padding-top: 1.75em;
+    padding-bottom: 2.5em;
+    border-top: 1px solid var(--fuseki-rule);
+    font-size: 0.86rem;
     color: var(--muted);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 10px;
+    text-align: center;
 }
 
 .site-footer .sep {
+    margin: 0 6px;
     color: #c2c9d1;
 }
 
@@ -437,8 +467,8 @@ main.page-wrap {
     .page-wrap {
         padding: 0 12px;
     }
-    .stat-updated {
-        margin-left: 0;
+    .summary-strip {
+        gap: 10px 20px;
     }
     .filter-inputs input[type="search"] {
         width: 155px;

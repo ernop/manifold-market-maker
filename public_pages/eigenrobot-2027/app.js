@@ -69,7 +69,7 @@
         if (val === null || val === undefined || Number.isNaN(val)) return '\u2014';
         const n = Number(val);
         const sign = n > 0 ? '+' : n < 0 ? '\u2212' : '';
-        return sign + Math.abs(n).toFixed(1) + ' pp';
+        return sign + Math.abs(n).toFixed(1) + '%';
     }
 
     function fmtTimestamp(iso) {
@@ -93,10 +93,10 @@
     }
 
     function buildSparkline(item) {
-        const W = 108;
-        const H = 32;
+        const W = 104;
+        const H = 22;
         const PAD_X = 2;
-        const PAD_Y = 3;
+        const PAD_Y = 2.5;
         const innerW = W - PAD_X * 2;
         const innerH = H - PAD_Y * 2;
 
@@ -145,12 +145,12 @@
             });
 
             const strokeColor =
-                item.gap < -0.05 ? '#b42318' : item.gap > 0.05 ? '#157347' : '#64748b';
+                item.gap < -0.05 ? '#b91c1c' : item.gap > 0.05 ? '#0f766e' : '#64748b';
             const fillColor =
                 item.gap < -0.05
-                    ? 'rgba(180, 35, 24, 0.14)'
+                    ? 'rgba(185, 28, 28, 0.13)'
                     : item.gap > 0.05
-                        ? 'rgba(21, 115, 71, 0.15)'
+                        ? 'rgba(15, 118, 110, 0.14)'
                         : 'none';
 
             // Step-after polyline matches prediction-market price jumps honestly
@@ -186,7 +186,7 @@
                     x2: W - PAD_X,
                     y1: astraY,
                     y2: astraY,
-                    stroke: '#d97706',
+                    stroke: '#b45309',
                     'stroke-opacity': 0.72,
                     'stroke-width': 1.1,
                     'stroke-dasharray': '2.5 2',
@@ -198,7 +198,7 @@
                     d: lineD,
                     fill: 'none',
                     stroke: strokeColor,
-                    'stroke-width': 1.7,
+                    'stroke-width': 1.6,
                     'stroke-linejoin': 'round',
                     'stroke-linecap': 'round',
                 })
@@ -209,7 +209,7 @@
                 svgEl('circle', {
                     cx: endX.toFixed(1),
                     cy: endY.toFixed(1),
-                    r: 2.5,
+                    r: 2.2,
                     fill: strokeColor,
                 })
             );
@@ -220,7 +220,7 @@
                     x2: W - PAD_X,
                     y1: astraY,
                     y2: astraY,
-                    stroke: '#d97706',
+                    stroke: '#b45309',
                     'stroke-opacity': 0.55,
                     'stroke-width': 1.1,
                     'stroke-dasharray': '2.5 2',
@@ -283,7 +283,7 @@
             if (state.section && item.section !== state.section) return false;
             if (q) {
                 const hay = (
-                    item.title + ' ' + item.verbatim + ' ' + item.section + ' ' + (item.tags || []).join(' ')
+                    (item.displayTitle || item.title) + ' ' + item.title + ' ' + item.verbatim + ' ' + item.section + ' ' + (item.tags || []).join(' ')
                 ).toLowerCase();
                 if (!hay.includes(q)) return false;
             }
@@ -299,6 +299,7 @@
         const gapEl = document.getElementById('stat-gap');
         gapEl.textContent = fmtGap(s.avgGap);
         gapEl.className = 'stat-value ' + (s.avgGap < -0.05 ? 'gap-neg' : s.avgGap > 0.05 ? 'gap-pos' : '');
+        document.getElementById('stat-liquidity').textContent = fmtMana(s.totalLiquidity);
         document.getElementById('stat-updated').textContent = fmtTimestamp(state.data.generatedAt);
 
         const unlaunched = s.totalCount - s.liveCount;
@@ -345,7 +346,6 @@
             const existingBadge = th.querySelector('.sort-badge');
             if (existingBadge) existingBadge.remove();
 
-            // Match either absGap or gap on the Gap header
             const idx = state.sorts.findIndex(
                 (s) => s.field === field || (field === 'absGap' && s.field === 'gap')
             );
@@ -356,8 +356,7 @@
                 badge.className = 'sort-badge';
                 const arrow = spec.dir === 'asc' ? '\u25b2' : '\u25bc';
                 const prefix = idx > 0 ? String(idx + 1) : '';
-                const mode = field === 'absGap' && spec.field === 'absGap' ? '| |' : '';
-                badge.textContent = prefix + arrow + (mode && idx === 0 ? '' : '');
+                badge.textContent = prefix + arrow;
                 th.appendChild(badge);
             }
         });
@@ -384,6 +383,7 @@
         for (const item of visible) {
             const tr = document.createElement('tr');
             if (!item.live) tr.className = 'row-unlaunched';
+            const label = item.displayTitle || item.title;
 
             // #
             const tdId = document.createElement('td');
@@ -399,8 +399,8 @@
                 a.href = item.url;
                 a.target = '_blank';
                 a.rel = 'noopener';
-                a.textContent = item.title;
-                if (item.verbatim && item.verbatim.toLowerCase() !== item.title.toLowerCase()) {
+                a.textContent = label;
+                if (item.verbatim && item.verbatim.toLowerCase() !== label.toLowerCase()) {
                     a.title = 'Full wording: ' + item.verbatim;
                 }
                 tdPred.appendChild(a);
@@ -411,7 +411,7 @@
                 tdPred.appendChild(arrow);
             } else {
                 const span = document.createElement('span');
-                span.textContent = item.title;
+                span.textContent = label;
                 span.title = 'Not yet launched on Manifold';
                 tdPred.appendChild(span);
             }
@@ -468,7 +468,7 @@
 
             // History sparkline
             const tdSpark = document.createElement('td');
-            tdSpark.className = 'center';
+            tdSpark.className = 'center cell-spark';
             tdSpark.appendChild(buildSparkline(item));
             tr.appendChild(tdSpark);
 
@@ -478,7 +478,7 @@
             tdTraders.textContent = item.live ? String(item.traders) : '\u2014';
             tr.appendChild(tdTraders);
 
-            // Volume with inline plum magnitude bar
+            // Volume with subtle Manifold-indigo magnitude bar
             const tdVol = document.createElement('td');
             tdVol.className = item.live ? 'num vol-cell' : 'num cell-muted';
             if (item.live) {
@@ -520,10 +520,8 @@
         state.activePreset = '';
         const existingIdx = state.sorts.findIndex((s) => s.field === field);
         if (existingIdx === 0) {
-            // Reverse primary sort direction
             state.sorts[0] = { field, dir: state.sorts[0].dir === 'desc' ? 'asc' : 'desc' };
         } else if (existingIdx > 0) {
-            // Promote existing secondary sort to primary without changing direction
             const [moved] = state.sorts.splice(existingIdx, 1);
             state.sorts.unshift(moved);
         } else {

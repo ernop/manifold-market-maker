@@ -30,7 +30,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": "https://manifold.markets/Ernie/at-least-2-additional-millennium-pr"
+      "knownUrl": "https://manifold.markets/Ernie/at-least-2-additional-millennium-pr",
+      "displayTitle": "At least 2 additional Millennium Problems solved"
     },
     {
       "id": 2,
@@ -55,7 +56,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": "https://manifold.markets/Ernie/ai-produces-a-major-breakthrough-in"
+      "knownUrl": "https://manifold.markets/Ernie/ai-produces-a-major-breakthrough-in",
+      "displayTitle": "AI produces a major breakthrough in AI research itself"
     },
     {
       "id": 3,
@@ -80,7 +82,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": "https://manifold.markets/Ernie/10x-improvement-in-cost-of-equivale"
+      "knownUrl": "https://manifold.markets/Ernie/10x-improvement-in-cost-of-equivale",
+      "displayTitle": "10x improvement in cost of equivalent intelligence via algorithms alone"
     },
     {
       "id": 4,
@@ -105,7 +108,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": "https://manifold.markets/Ernie/discovery-of-a-major-new-mathematic"
+      "knownUrl": "https://manifold.markets/Ernie/discovery-of-a-major-new-mathematic",
+      "displayTitle": "Discovery of a major new mathematical field"
     },
     {
       "id": 5,
@@ -128,7 +132,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": "https://manifold.markets/Ernie/an-important-scientific-discovery-t"
+      "knownUrl": "https://manifold.markets/Ernie/an-important-scientific-discovery-t",
+      "displayTitle": "An important scientific discovery that remains largely unintelligible to human experts for months"
     },
     {
       "id": 6,
@@ -153,7 +158,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": "https://manifold.markets/Ernie/credible-demonstration-of-substanti"
+      "knownUrl": "https://manifold.markets/Ernie/credible-demonstration-of-substanti",
+      "displayTitle": "Credible demonstration of substantially superhuman economic forecasting in some broad domain"
     },
     {
       "id": 7,
@@ -178,7 +184,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": "https://manifold.markets/Ernie/a-major-institution-collapses-from"
+      "knownUrl": "https://manifold.markets/Ernie/a-major-institution-collapses-from",
+      "displayTitle": "A major institution collapses from retrospective AI investigation"
     },
     {
       "id": 8,
@@ -202,7 +209,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": "https://manifold.markets/Ernie/commercially-important-invention-ge"
+      "knownUrl": "https://manifold.markets/Ernie/commercially-important-invention-ge",
+      "displayTitle": "Commercially important invention generally regarded as beyond contemporary human ingenuity"
     },
     {
       "id": 9,
@@ -227,7 +235,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": "https://manifold.markets/Ernie/a-serious-international-crisis-prec"
+      "knownUrl": "https://manifold.markets/Ernie/a-serious-international-crisis-prec",
+      "displayTitle": "A serious international crisis precipitated by an AI discovery"
     },
     {
       "id": 10,
@@ -252,7 +261,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": "https://manifold.markets/Ernie/credible-claim-to-a-unification-of"
+      "knownUrl": "https://manifold.markets/Ernie/credible-claim-to-a-unification-of",
+      "displayTitle": "Credible claim to a unification of significant parts of fundamental physics"
     },
     {
       "id": 11,
@@ -277,7 +287,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/substantial-decipherment-of-a-nonhu",
+      "displayTitle": "Substantial decipherment of a nonhuman species' communication system"
     },
     {
       "id": 12,
@@ -301,7 +312,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/convincing-evidence-of-some-previou",
+      "displayTitle": "Convincing evidence of some previously unsuspected natural phenomenon of profound philosophical significance"
     },
     {
       "id": 13,
@@ -326,7 +338,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/widespread-recognition-that-humans",
+      "displayTitle": "Widespread recognition that humans have ceased to be the principal authors of technological progress"
     },
     {
       "id": 14,
@@ -351,7 +364,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/10k-published-papers-individually-i",
+      "displayTitle": ">10k published papers individually identified as containing compelling evidence of fabrication"
     },
     {
       "id": 15,
@@ -376,7 +390,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Another Nobelist implicated in serious research misconduct"
     },
     {
       "id": 16,
@@ -402,7 +417,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Systematic fraud discovered in a major longitudinal dataset relied on by 100s of subsequent papers"
     },
     {
       "id": 17,
@@ -428,7 +444,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-widely-prescribed-medical-treatme",
+      "displayTitle": "A widely prescribed medical treatment comes under serious suspicion following automated retrospective analysis"
     },
     {
       "id": 18,
@@ -453,7 +470,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/evidence-emerges-that-an-entire-sub",
+      "displayTitle": "Evidence emerges that an entire subdiscipline's central empirical results are substantially fraudulent"
     },
     {
       "id": 19,
@@ -478,7 +496,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A prominent intellectual is discovered to have plagiarized extensively across multiple decades"
     },
     {
       "id": 20,
@@ -503,7 +522,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A celebrated historical scientific discovery is convincingly shown to've involved deliberate deception"
     },
     {
       "id": 21,
@@ -528,7 +548,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Automated citation analysis reveals a small group systematically manufacturing scientific consensus"
     },
     {
       "id": 22,
@@ -554,7 +575,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A major university president resigns after an AI-assisted investigation by an amateur"
     },
     {
       "id": 23,
@@ -579,7 +601,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A substantial portion of some national government's official economic statistics is demonstrated to be fabricated"
     },
     {
       "id": 24,
@@ -603,7 +626,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A canonical psychological or sociological finding turns out to have the opposite sign from that generally understood"
     },
     {
       "id": 25,
@@ -629,7 +653,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/an-independent-researcher-finds-bil",
+      "displayTitle": "An independent researcher finds billions in undiscovered government fraud using public records only"
     },
     {
       "id": 26,
@@ -654,7 +679,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Systematic review of congressional financial disclosures finds evidence of coordinated insider trading"
     },
     {
       "id": 27,
@@ -679,7 +705,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-major-political-figure-is-reveale",
+      "displayTitle": "A major political figure is revealed to've kept an extremely embarrassing pseudonymous online presence"
     },
     {
       "id": 28,
@@ -703,7 +730,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A sitting national politician's autobiography is shown to be substantially fictional"
     },
     {
       "id": 29,
@@ -727,7 +755,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Previously undisclosed familial relationships among senior officials become a major political scandal"
     },
     {
       "id": 30,
@@ -752,7 +781,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A major ostensibly grassroots political movement is convincingly traced to a few wealthy sponsors"
     },
     {
       "id": 31,
@@ -776,7 +806,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Mass analysis of judicial decisions finds unsuspected favoritism"
     },
     {
       "id": 32,
@@ -801,7 +832,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-us-municipal-government-effective",
+      "displayTitle": "A US municipal government effectively collapses after an amateur investigation into its finances"
     },
     {
       "id": 33,
@@ -826,7 +858,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A substantial foreign influence operation is reconstructed in detail from public info"
     },
     {
       "id": 34,
@@ -851,7 +884,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A Western intelligence agency faces a major scandal over a previously unsuspected domestic operation"
     },
     {
       "id": 35,
@@ -876,7 +910,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A significant historical election result is credibly called into question by newly analyzed evidence of irregularities"
     },
     {
       "id": 36,
@@ -900,7 +935,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A senior politician is implicated in a serious, decades-old crime previously unconnected to him"
     },
     {
       "id": 37,
@@ -925,7 +961,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-public-company-loses-10bn-in-mark",
+      "displayTitle": "A public company loses >$10bn in market cap after an AI-generated forensic accounting report"
     },
     {
       "id": 38,
@@ -949,7 +986,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A previously respected short seller turns out to have substantially understated the extent of a fraud"
     },
     {
       "id": 39,
@@ -974,7 +1012,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Systematic analysis of charitable orgs reveals extensive self-dealing among prominent philanthropists"
     },
     {
       "id": 40,
@@ -999,7 +1038,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A major private equity firm's reported historical returns come under serious question"
     },
     {
       "id": 41,
@@ -1024,7 +1064,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "An industry is found to have engaged in extensive price coordination overlooked by regulators"
     },
     {
       "id": 42,
@@ -1048,7 +1089,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-major-companys-claimed-proprietar",
+      "displayTitle": "A major company's claimed proprietary technology is shown to be largely fictitious"
     },
     {
       "id": 43,
@@ -1072,7 +1114,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A famous entrepreneur's account of his company's founding is comprehensively demolished"
     },
     {
       "id": 44,
@@ -1097,7 +1140,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A public database of corporate executives' past statements and outcomes becomes influential"
     },
     {
       "id": 45,
@@ -1121,7 +1165,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A major insurance company is shown to've systematically misrepresented the reasons for denying claims"
     },
     {
       "id": 46,
@@ -1146,7 +1191,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A widely available service offers reasonably reliable cross-platform identification of prolific pseudonymous writers"
     },
     {
       "id": 47,
@@ -1172,7 +1218,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-substantial-fraction-of-prominent",
+      "displayTitle": "A substantial fraction of prominent anonymous political Twitter accounts are publicly identified"
     },
     {
       "id": 48,
@@ -1196,7 +1243,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A prominent journalist is revealed to have operated an anonymous account opposing his published work"
     },
     {
       "id": 49,
@@ -1221,7 +1269,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/2-influential-internet-personalitie",
+      "displayTitle": "2+ influential internet personalities who regularly interact are revealed to be the same person"
     },
     {
       "id": 50,
@@ -1246,7 +1295,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "An ostensibly individual internet personality is revealed to have been a committee for years"
     },
     {
       "id": 51,
@@ -1270,7 +1320,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A major public figure is convincingly linked to an extensive archive of teen/college-era forum posts"
     },
     {
       "id": 52,
@@ -1295,7 +1346,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-famous-anonymous-literary-or-arti",
+      "displayTitle": "A famous anonymous literary or artistic figure is identified"
     },
     {
       "id": 53,
@@ -1320,7 +1372,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-credible-new-identification-of-sa",
+      "displayTitle": "A credible new identification of Satoshi Nakamoto achieves substantial expert acceptance"
     },
     {
       "id": 54,
@@ -1344,7 +1397,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "An influential online intellectual caught using AI considerably earlier than generally believed"
     },
     {
       "id": 55,
@@ -1369,7 +1423,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A major publication restricts reporting identities established through computational attribution"
     },
     {
       "id": 56,
@@ -1394,7 +1449,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-consequential-false-identificatio",
+      "displayTitle": "A consequential false identification produces a major defamation case"
     },
     {
       "id": 57,
@@ -1418,7 +1474,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A major public figure's previously unknown 2nd family is discovered"
     },
     {
       "id": 58,
@@ -1443,7 +1500,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A prominent political or business dynasty experiences a paternity scandal"
     },
     {
       "id": 59,
@@ -1468,7 +1526,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A consequential historical figure is shown to have substantially more descendants than previously believed"
     },
     {
       "id": 60,
@@ -1492,7 +1551,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A celebrity's carefully constructed romantic history is shown to be largely fictitious"
     },
     {
       "id": 61,
@@ -1517,7 +1577,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Evidence of a previously unsuspected, extensive sexual network among a national elite becomes public"
     },
     {
       "id": 62,
@@ -1541,7 +1602,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-consumer-service-auditing-a-spous",
+      "displayTitle": "A consumer service auditing a spouse's digital history becomes a major controversy"
     },
     {
       "id": 63,
@@ -1566,7 +1628,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A significant number of religious or political leaders are implicated in a scandal over dating-app identities"
     },
     {
       "id": 64,
@@ -1591,7 +1654,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A major court case concerns the admissibility of AI-inferred intimate relationships"
     },
     {
       "id": 65,
@@ -1616,7 +1680,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A historical royal succession is convincingly shown to have involved concealed illegitimacy"
     },
     {
       "id": 66,
@@ -1641,7 +1706,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A previously unidentified Soviet agent of considerable historical importance is identified"
     },
     {
       "id": 67,
@@ -1666,7 +1732,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A prominent Cold War figure is shown to have worked for multiple intelligence services"
     },
     {
       "id": 68,
@@ -1691,7 +1758,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-famous-unsolved-murder-gets-a-per",
+      "displayTitle": "A famous unsolved murder gets a persuasive solution using exclusively previously available evidence"
     },
     {
       "id": 69,
@@ -1716,7 +1784,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-major-new-discovery-on-the-jfk-as",
+      "displayTitle": "A major new discovery on the JFK assassination gains substantial acceptance among serious historians"
     },
     {
       "id": 70,
@@ -1741,7 +1810,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A previously unknown work by a canonical literary figure is identified"
     },
     {
       "id": 71,
@@ -1765,7 +1835,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A significant portion of a canonical author's oeuvre is convincingly reattributed"
     },
     {
       "id": 72,
@@ -1790,7 +1861,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A famous historical diary, memoir, or collection of correspondence is shown to be substantially forged"
     },
     {
       "id": 73,
@@ -1815,7 +1887,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A major 20th-century atrocity has its understood death toll revised by 2x or more"
     },
     {
       "id": 74,
@@ -1839,7 +1912,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A previously unsuspected diplomatic deal materially alters our understanding of a major war's origins"
     },
     {
       "id": 75,
@@ -1863,7 +1937,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A celebrated historical villain sees substantial rehabilitation based on newly synthesized evidence"
     },
     {
       "id": 76,
@@ -1887,7 +1962,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-consequential-hist-conspiracy-the",
+      "displayTitle": "A consequential historical conspiracy theory previously regarded as crankery becomes the mainstream interpretation"
     },
     {
       "id": 77,
@@ -1911,7 +1987,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": "https://manifold.markets/Ernie/a-significant-fraction-of-a-major-m",
+      "displayTitle": "A significant fraction of a major museum's collection in some category is identified as counterfeit"
     },
     {
       "id": 78,
@@ -1936,7 +2013,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A surprisingly small number of people originate a large fraction of fashionable political opinions"
     },
     {
       "id": 79,
@@ -1960,7 +2038,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Substantial parts of ostensibly independent journalism originate with a handful of identifiable people"
     },
     {
       "id": 80,
@@ -1985,7 +2064,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Educational institutions systematically misrepresent graduate outcomes far more than understood"
     },
     {
       "id": 81,
@@ -2010,7 +2090,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Nepotism explains substantially more of elite professional success than conventional estimates suggest"
     },
     {
       "id": 82,
@@ -2035,7 +2116,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Political affiliation can be predicted with disturbing accuracy from ostensibly apolitical behavior"
     },
     {
       "id": 83,
@@ -2059,7 +2141,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Future ideological conversions can be predicted reasonably well from years of preceding discourse"
     },
     {
       "id": 84,
@@ -2084,7 +2167,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Divorce can be predicted years in advance from relatively sparse samples of ordinary conversation"
     },
     {
       "id": 85,
@@ -2109,7 +2193,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Future criminal or antisocial behavior can be predicted surprisingly well from childhood records"
     },
     {
       "id": 86,
@@ -2133,7 +2218,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Some socially important personality trait can be inferred with unexpected accuracy from ordinary video"
     },
     {
       "id": 87,
@@ -2158,7 +2244,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Released private correspondence reveals a huge gap between elite public and private opinion"
     },
     {
       "id": 88,
@@ -2183,7 +2270,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "A substantial share of apparent spontaneous cultural change comes from small deliberate groups"
     },
     {
       "id": 89,
@@ -2208,7 +2296,8 @@
           "status": "initial"
         }
       ],
-      "knownUrl": null
+      "knownUrl": null,
+      "displayTitle": "Historical social network analysis finds hereditary ruling classes in \"meritocratic\" societies"
     }
   ]
 }

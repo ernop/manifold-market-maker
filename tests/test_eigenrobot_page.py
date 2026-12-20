@@ -44,15 +44,24 @@ class EigenrobotPageTests(unittest.TestCase):
 
     def test_html_respects_fuseki_csp_no_inline_scripts_or_external_cdns(self):
         html = (self.page_dir / 'index.html').read_text(encoding='utf-8')
+        css = (self.page_dir / 'app.css').read_text(encoding='utf-8')
+        js = (self.page_dir / 'app.js').read_text(encoding='utf-8')
         # Every <script> tag must have a local relative src and empty body
         scripts = re.findall(r'<script([^>]*)>(.*?)</script>', html, flags=re.S | re.I)
         self.assertEqual(len(scripts), 1)
         attrs, body = scripts[0]
         self.assertIn('src="app.js', attrs)
         self.assertEqual(body.strip(), '')
-        # No external stylesheets or scripts
+        # Published (indexable), using Fuseki's exact Vollkorn font stylesheet only
+        self.assertNotIn('noindex', html.lower())
+        self.assertIn('https://fonts.googleapis.com/css?family=Vollkorn&display=swap', html)
         self.assertNotIn('https://cdn', html.lower())
-        self.assertNotIn('https://fonts.googleapis.com', html.lower())
+        # No "pp" terminology; plain "%" only
+        self.assertNotIn(' pp', js)
+        self.assertNotIn(' pp', html)
+        # Table cells must be strictly top-aligned (no centered mini-row look)
+        self.assertIn('vertical-align: top;', css)
+        self.assertNotIn('vertical-align: middle;', css)
 
     def test_extract_prob_points_filters_zero_move_fills(self):
         bets = [

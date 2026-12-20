@@ -1,0 +1,45 @@
+[Unit]
+Description=Refresh live Manifold Markets snapshot for fuseki.net/eigenrobot-2027/
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=fuseki4-ai-eigenrobot
+StateDirectoryMode=0750
+UMask=0027
+ExecStart=/usr/local/libexec/fuseki4-ai-eigenrobot-refresh \
+    --catalog /etc/fuseki4-ai/eigenrobot-2027-catalog.json \
+    --data-out /var/lib/fuseki4-ai-eigenrobot/data.json.new \
+    --cache /var/lib/fuseki4-ai-eigenrobot/bet_cache.json
+ExecStartPost=+/usr/local/libexec/fuseki4-ai-eigenrobot-install
+Nice=10
+CPUQuota=25%
+MemoryMax=128M
+MemorySwapMax=0
+TasksMax=16
+TimeoutStartSec=120
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/fuseki4-ai-eigenrobot /srv/fuseki-static/eigenrobot-2027
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+ProcSubset=pid
+RemoveIPC=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native

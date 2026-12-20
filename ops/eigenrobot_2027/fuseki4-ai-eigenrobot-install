@@ -1,0 +1,49 @@
+#!/bin/bash
+# Validate and atomically install freshly fetched eigenrobot-2027 data.json
+# into the root-owned protected static directory /srv/fuseki-static/eigenrobot-2027/.
+set -euo pipefail
+
+SRC="/var/lib/fuseki4-ai-eigenrobot/data.json.new"
+DST_DIR="/srv/fuseki-static/eigenrobot-2027"
+DST_FILE="${DST_DIR}/data.json"
+DST_TMP="${DST_DIR}/data.json.tmp"
+
+[[ ! -L "$SRC" && -f "$SRC" ]] || {
+    echo "Refusing missing or symlink source: $SRC" >&2
+    exit 1
+}
+[[ ! -L "$DST_DIR" && -d "$DST_DIR" ]] || {
+    echo "Refusing missing or symlink destination directory: $DST_DIR" >&2
+    exit 1
+}
+
+python3 - "$SRC" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+sz = p.stat().st_size
+if sz < 200 or sz > 2 * 1024 * 1024:
+    raise SystemExit(f"Unexpected data.json size: {sz} bytes")
+data = json.loads(p.read_text(encoding="utf-8"))
+if data.get("series") != "eigenrobot-2027":
+    raise SystemExit(f"Unexpected series: {data.get('series')!r}")
+items = data.get("items")
+if not isinstance(items, list) or len(items) != 89:
+    raise SystemExit(f"Expected 89 items, got {type(items).__name__} len={len(items) if isinstance(items, list) else 'n/a'}")
+summary = data.get("summary")
+if not isinstance(summary, dict) or "liveCount" not in summary:
+    raise SystemExit("Missing summary.liveCount")
+PY
+
+cleanup() {
+    rm -f "$DST_TMP" 2>/dev/null || true
+    chmod 555 "$DST_DIR" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+chmod 755 "$DST_DIR"
+install -o root -g root -m 444 "$SRC" "$DST_TMP"
+mv -f "$DST_TMP" "$DST_FILE"
+chmod 555 "$DST_DIR"

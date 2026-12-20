@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh fuseki.net/eigenrobot-2027/ live Manifold snapshot every 15 minutes
+
+[Timer]
+OnBootSec=3min
+OnCalendar=*:0/15
+RandomizedDelaySec=60
+Persistent=true
+Unit=fuseki4-ai-eigenrobot-refresh.service
+
+[Install]
+WantedBy=timers.target
