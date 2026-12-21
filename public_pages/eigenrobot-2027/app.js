@@ -925,7 +925,13 @@
 
         const tradersEl = document.getElementById('stat-traders');
         tradersEl.textContent = Number(uniqueCount).toLocaleString('en-US');
-        tradersEl.title = `${uniqueCount} unique Manifold accounts (${sumEntries} market-level trader entries)`;
+        tradersEl.title = `${uniqueCount} distinct Manifold accounts across these markets`;
+
+        const posEl = document.getElementById('stat-positions');
+        posEl.textContent = Number(sumEntries).toLocaleString('en-US');
+        posEl.title = uniqueCount > 0
+            ? `${sumEntries} trader positions across markets (avg ${(sumEntries / uniqueCount).toFixed(1)} markets per trader)`
+            : '0 trader positions';
 
         const volEl = document.getElementById('stat-volume');
         volEl.textContent = '';
@@ -947,7 +953,7 @@
         const unlaunched = s.totalCount - s.liveCount;
         document.getElementById('unlaunched-label').textContent = `Show not yet live (${unlaunched})`;
         document.getElementById('coverage-note').textContent =
-            `${s.liveCount} of ${s.totalCount} predictions are live (${s.tradedCount} traded; ${s.uniqueTraders} unique traders across ${s.sumTraders} market entries).`;
+            `${s.liveCount} of ${s.totalCount} predictions are live (${s.tradedCount} traded; ${s.uniqueTraders} unique traders across ${s.sumTraders} positions).`;
     }
 
     function populateSectionPicker() {

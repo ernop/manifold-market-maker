@@ -50,7 +50,7 @@ class EigenrobotPageTests(unittest.TestCase):
         scripts = re.findall(r'<script([^>]*)>(.*?)</script>', html, flags=re.S | re.I)
         self.assertEqual(len(scripts), 1)
         attrs, body = scripts[0]
-        self.assertIn('src="app.js?v=3"', attrs)
+        self.assertIn('src="app.js?v=4"', attrs)
         self.assertIn('href="app.css?v=3"', html)
         self.assertEqual(body.strip(), '')
         # Published (indexable), using Fuseki's exact Vollkorn font stylesheet only
@@ -65,6 +65,7 @@ class EigenrobotPageTests(unittest.TestCase):
         # Summary strip & column copy requirements
         self.assertNotIn('Live markets', html)
         self.assertIn('Total unique traders', html)
+        self.assertIn('id="stat-positions"', html)
         self.assertIn('Traders vs. Astra (avg)', html)
         self.assertIn('Market history', html)
         self.assertIn('id="overview-chart-wrap"', html)
