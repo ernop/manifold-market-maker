@@ -13,6 +13,7 @@ scp -q \
     "${PAGE_DIR}/index.html" \
     "${PAGE_DIR}/app.css" \
     "${PAGE_DIR}/app.js" \
+    "${PAGE_DIR}/preview.png" \
     "${PAGE_DIR}/catalog.json" \
     "${REPO_ROOT}/scripts/refresh_eigenrobot_2027.py" \
     "${OPS_DIR}/fuseki4-ai-eigenrobot-install" \
@@ -34,7 +35,7 @@ install -o root -g root -m 644 "$STAGE/fuseki4-ai-eigenrobot-refresh.timer" /etc
 chmod 755 /srv/fuseki-static
 install -d -o root -g root -m 755 "$DST"
 chmod 755 "$DST"
-for f in index.html app.css app.js; do
+for f in index.html app.css app.js preview.png; do
     install -o root -g root -m 444 "$STAGE/$f" "$DST/$f.tmp"
     mv -f "$DST/$f.tmp" "$DST/$f"
 done

@@ -465,9 +465,11 @@ def main() -> None:
 
     if args.build_site:
         args.build_site.mkdir(parents=True, exist_ok=True)
-        for asset in ('index.html', 'app.css', 'app.js'):
+        for asset in ('index.html', 'app.css', 'app.js', 'preview.png'):
             src_file = args.source_dir / asset
             dst_file = args.build_site / asset
+            if not src_file.exists():
+                continue
             shutil.copy2(src_file, dst_file)
             os.chmod(dst_file, 0o644)
         write_json_atomic(args.build_site / 'data.json', snapshot)
