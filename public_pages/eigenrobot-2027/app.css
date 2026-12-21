@@ -31,7 +31,7 @@ html, body {
     color: var(--ink);
     font-family: var(--font-sans);
     font-size: 16px;
-    line-height: 1.55;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
 }
 
@@ -48,6 +48,28 @@ a:hover {
     color: var(--visited);
 }
 
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* AI-authorship disclosure banner (required on AI-authored fuseki.net pages) */
+.ai-disclosure {
+    background: #f5f6f8;
+    border-bottom: 1px solid var(--fuseki-rule);
+    color: var(--muted);
+    font-size: 0.78rem;
+    padding: 4px 16px;
+    text-align: center;
+}
+
 .page-wrap {
     max-width: 1180px;
     margin: 0 auto;
@@ -57,7 +79,7 @@ a:hover {
 /* Fuseki.net masthead: quiet Vollkorn serif + thin rule below */
 .site-bar {
     border-bottom: 1px solid var(--fuseki-rule);
-    margin-bottom: 1.5em;
+    margin-bottom: 1.15em;
     background: var(--bg);
 }
 
@@ -70,10 +92,10 @@ a:hover {
 
 h1.site-header {
     font-family: var(--font-serif);
-    font-size: 1.3em;
+    font-size: 1.28em;
     font-weight: normal;
     margin: 0;
-    padding: 0.5em 0;
+    padding: 0.42em 0;
     line-height: 1.3;
 }
 
@@ -84,53 +106,50 @@ h1.site-header a:visited {
 
 .mm-hub-link,
 .mm-hub-link:visited {
-    font-size: 0.9rem;
+    font-size: 0.88rem;
     font-weight: 500;
     color: var(--mm-indigo);
     white-space: nowrap;
-}
-
-.mm-hub-link:hover {
-    text-decoration: underline;
 }
 
 main.page-wrap {
     padding-bottom: 16px;
 }
 
-/* Match fuseki.net article H1 & post-meta scale */
+/* Compact Fuseki H1 + single-line subtitle */
 .intro h1.page-title {
     font-family: var(--font-serif);
-    font-size: clamp(1.9rem, 3.6vw, 2.4em);
+    font-size: clamp(1.8rem, 3.2vw, 2.25em);
     font-weight: normal;
     letter-spacing: -0.5px;
-    line-height: 1.1;
-    margin: 0 0 6px;
+    line-height: 1.12;
+    margin: 0 0 5px;
     color: var(--ink);
 }
 
-.post-meta {
+.subtitle {
     margin: 0 0 14px;
-    font-size: 0.88rem;
+    font-size: 0.92rem;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
 }
 
-.lead {
-    margin: 0 0 20px;
-    max-width: 54em;
-    color: var(--ink-soft);
-    font-size: 0.98rem;
-    line-height: 1.55;
+/* Manifold-style crossed-M mana symbol */
+.mana-sym {
+    display: inline-block;
+    width: 0.84em;
+    height: 0.84em;
+    vertical-align: -0.06em;
+    margin-right: 1px;
 }
 
-/* Editorial summary strip: clean horizontal rules instead of dashboard card */
+/* Editorial summary strip */
 .summary-strip {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px 32px;
-    padding: 12px 0;
-    margin-bottom: 16px;
+    gap: 10px 32px;
+    padding: 10px 0;
+    margin-bottom: 14px;
     border-top: 1px solid var(--fuseki-rule);
     border-bottom: 1px solid var(--fuseki-rule);
 }
@@ -142,27 +161,145 @@ main.page-wrap {
 }
 
 .stat-label {
-    font-size: 0.74rem;
+    font-size: 0.72rem;
     color: var(--muted);
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
 
 .stat-value {
-    font-size: 1.02rem;
+    font-size: 1rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--ink);
 }
 
-/* Controls: crisp Fuseki inputs with Manifold indigo active selection */
+/* Combined multi-market price + volume + Astra chart */
+.overview-section {
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--fuseki-rule);
+}
+
+.overview-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    margin-bottom: 4px;
+}
+
+.overview-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 16px;
+}
+
+.overview-title {
+    font-family: var(--font-serif);
+    font-size: 1.15rem;
+    font-weight: normal;
+    margin: 0;
+    color: var(--ink);
+}
+
+.overview-legend {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.leg-dot.leg-astra {
+    width: 7px;
+    height: 7px;
+    background: var(--astra-amber);
+    transform: rotate(45deg);
+    display: inline-block;
+}
+
+.leg-line {
+    width: 12px;
+    height: 2px;
+    display: inline-block;
+    border-radius: 1px;
+}
+
+.leg-line.leg-pos {
+    background: var(--mm-teal);
+}
+
+.leg-line.leg-neg {
+    background: var(--mm-no);
+}
+
+.leg-bar.leg-vol {
+    width: 7px;
+    height: 9px;
+    background: rgba(67, 56, 202, 0.45);
+    display: inline-block;
+    border-radius: 1px;
+}
+
+.overview-modes {
+    display: inline-flex;
+    gap: 5px;
+}
+
+.overview-readout {
+    min-height: 1.45em;
+    margin-bottom: 6px;
+    font-size: 0.84rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.overview-readout.has-hover {
+    color: var(--ink);
+}
+
+.overview-chart-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.overview-svg {
+    display: block;
+    width: 100%;
+    min-width: 640px;
+    height: auto;
+    user-select: none;
+}
+
+.overview-line {
+    transition: opacity 0.1s ease;
+}
+
+.overview-hit {
+    cursor: pointer;
+}
+
+/* Controls & active category filter chips */
 .controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px 16px;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
 }
 
 .control-group {
@@ -191,6 +328,11 @@ main.page-wrap {
     cursor: pointer;
 }
 
+.pill-sm {
+    padding: 2px 8px;
+    font-size: 0.78rem;
+}
+
 .pill:hover {
     background: var(--surface);
     border-color: #c5cdd6;
@@ -205,7 +347,7 @@ main.page-wrap {
 .filter-inputs select,
 .filter-inputs input[type="search"] {
     font-family: inherit;
-    font-size: 0.86rem;
+    font-size: 0.85rem;
     padding: 4px 8px;
     border: 1px solid var(--border);
     border-radius: 4px;
@@ -214,7 +356,7 @@ main.page-wrap {
 }
 
 .filter-inputs input[type="search"] {
-    width: 195px;
+    width: 185px;
 }
 
 .toggle-unlaunched {
@@ -228,6 +370,62 @@ main.page-wrap {
     margin-left: 4px;
 }
 
+/* Quick-filter category chips above the list */
+.active-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.filter-chip-label {
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
+.filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px 2px 10px;
+    background: #eef2ff;
+    border: 1px solid #c7d2fe;
+    border-radius: 999px;
+    color: var(--mm-indigo);
+    font-size: 0.82rem;
+    font-family: inherit;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.filter-chip:hover {
+    background: #e0e7ff;
+    border-color: #a5b4fc;
+}
+
+.filter-chip-x {
+    font-size: 0.95rem;
+    line-height: 1;
+    font-weight: 600;
+}
+
+.filter-clear-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+    padding: 2px 6px;
+}
+
+.filter-clear-btn:hover {
+    color: var(--ink);
+    text-decoration: underline;
+}
+
 .load-error {
     padding: 10px 14px;
     margin-bottom: 12px;
@@ -238,7 +436,7 @@ main.page-wrap {
     font-size: 0.9rem;
 }
 
-/* Flat Fuseki table: horizontal scroll on narrow screens, top-aligned cells */
+/* Flat Fuseki table: horizontal scroll on narrow screens, strict top-aligned cells */
 .table-scroll {
     width: 100%;
     overflow-x: auto;
@@ -249,7 +447,7 @@ main.page-wrap {
 
 .markets-table {
     width: 100%;
-    min-width: 1000px;
+    min-width: 1030px;
     border-collapse: collapse;
     table-layout: fixed;
     font-size: 0.9rem;
@@ -258,17 +456,15 @@ main.page-wrap {
 
 .col-id { width: 42px; }
 .col-pred { width: auto; }
-.col-sec { width: 112px; }
-.col-astra { width: 64px; }
-.col-market { width: 74px; }
-.col-gap { width: 76px; }
-.col-spark { width: 118px; }
-.col-traders { width: 78px; }
+.col-sec { width: 116px; }
+.col-astra { width: 62px; }
+.col-market { width: 72px; }
+.col-gap { width: 72px; }
+.col-spark { width: 146px; }
+.col-traders { width: 74px; }
 .col-volume { width: 84px; }
-.col-liq { width: 74px; }
+.col-liq { width: 76px; }
 
-/* Strict top alignment on every cell prevents wrapped rows from looking like
-   split mini-rows. One value per cell throughout. */
 .markets-table th,
 .markets-table td {
     padding: 8px 9px;
@@ -285,7 +481,7 @@ main.page-wrap {
     background: var(--surface);
     border-bottom: 1px solid #cfd6de;
     color: var(--muted);
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.03em;
@@ -329,6 +525,10 @@ main.page-wrap {
     background: #f9fafc;
 }
 
+.markets-table tbody tr.row-highlight {
+    background: #eef2ff;
+}
+
 .markets-table tbody tr.row-unlaunched {
     color: var(--muted);
     background: #fcfdfd;
@@ -339,9 +539,10 @@ main.page-wrap {
     font-size: 0.85rem;
 }
 
+/* Regular weight (never bold) matching fuseki.net link typography */
 .cell-pred a {
-    color: var(--ink);
-    font-weight: 500;
+    color: var(--link);
+    font-weight: 400;
 }
 
 .cell-pred a:visited {
@@ -349,21 +550,50 @@ main.page-wrap {
 }
 
 .cell-pred a:hover {
-    color: var(--link);
+    text-decoration: underline;
 }
 
 .ext-arrow {
     color: var(--muted);
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     margin-left: 4px;
 }
 
 .cell-sec {
-    color: var(--muted);
-    font-size: 0.84rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.sec-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 0.83rem;
+    line-height: 1.3;
+    padding: 1px 5px;
+    margin: -1px 0 0 -5px;
+    border-radius: 4px;
+    cursor: pointer;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+}
+
+.sec-btn:hover {
+    background: #eef2ff;
+    border-color: #c7d2fe;
+    color: var(--mm-indigo);
+}
+
+.sec-btn.sec-active {
+    background: #eef2ff;
+    border-color: #c7d2fe;
+    color: var(--mm-indigo);
 }
 
 .cell-market {
@@ -426,7 +656,8 @@ main.page-wrap {
 }
 
 .cell-spark {
-    padding-top: 7px !important;
+    padding-top: 6px !important;
+    padding-bottom: 6px !important;
 }
 
 .sparkline {
@@ -443,17 +674,17 @@ main.page-wrap {
 
 .table-footnote {
     margin: 10px 0 0;
-    font-size: 0.84rem;
+    font-size: 0.83rem;
     color: var(--muted);
 }
 
 /* Match fuseki.net centered footer */
 .site-footer {
-    margin-top: 3em;
-    padding-top: 1.75em;
+    margin-top: 2.5em;
+    padding-top: 1.5em;
     padding-bottom: 2.5em;
     border-top: 1px solid var(--fuseki-rule);
-    font-size: 0.86rem;
+    font-size: 0.85rem;
     color: var(--muted);
     text-align: center;
 }
@@ -470,7 +701,10 @@ main.page-wrap {
     .summary-strip {
         gap: 10px 20px;
     }
+    .overview-readout {
+        white-space: normal;
+    }
     .filter-inputs input[type="search"] {
-        width: 155px;
+        width: 150px;
     }
 }
