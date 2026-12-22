@@ -56,8 +56,8 @@ class EigenrobotPageTests(unittest.TestCase):
         scripts = re.findall(r'<script([^>]*)>(.*?)</script>', html, flags=re.S | re.I)
         self.assertEqual(len(scripts), 1)
         attrs, body = scripts[0]
-        self.assertIn('src="app.js?v=5"', attrs)
-        self.assertIn('href="app.css?v=5"', html)
+        self.assertIn('src="app.js?v=6"', attrs)
+        self.assertIn('href="app.css?v=6"', html)
         self.assertEqual(body.strip(), '')
         # Published (indexable), using Fuseki's exact Vollkorn font stylesheet only
         self.assertNotIn('noindex', html.lower())
@@ -68,17 +68,24 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertIn('the creator of fuseki.net', html)
         self.assertNotIn('ernest', html.lower())
         self.assertNotIn('ernie', html.lower())
-        # Summary strip, table & bottom analytics copy requirements
+        # Summary strip, chart views, tracking rail, table & bottom analytics requirements
         self.assertNotIn('Live markets', html)
-        self.assertIn('Total unique traders', html)
+        self.assertIn('Unique traders', html)
         self.assertIn('id="stat-positions"', html)
-        self.assertIn('Traders vs. Astra (avg)', html)
+        self.assertIn('id="stat-claims"', html)
+        self.assertIn('id="stat-gap"', html)
         self.assertIn('Market history', html)
         self.assertIn('id="overview-chart-wrap"', html)
+        self.assertIn('data-chart-view="summary"', html)
+        self.assertIn('data-chart-view="categories"', html)
+        self.assertIn('data-chart-view="selected"', html)
+        self.assertIn('data-range="24h"', html)
+        self.assertIn('id="rail-body"', html)
         self.assertIn('id="active-filters"', html)
         self.assertIn('id="analysis-section"', html)
         self.assertIn('id="cat-breakdown-tbody"', html)
         self.assertIn('id="calibration-chart-wrap"', html)
+        self.assertIn('id="trader-details"', html)
         self.assertIn('id="weight-tbody"', html)
         self.assertIn('id="faction-tbody"', html)
         self.assertIn('id="trader-map-wrap"', html)
@@ -94,6 +101,10 @@ class EigenrobotPageTests(unittest.TestCase):
         # Table cells must be strictly top-aligned (no centered mini-row look)
         self.assertIn('vertical-align: top;', css)
         self.assertNotIn('vertical-align: middle;', css)
+        # Main overview chart must stay fluid (no fixed min-width clipping mobile right edge)
+        ov_block = re.search(r'\.overview-svg\s*\{([^}]*)\}', css)
+        self.assertIsNotNone(ov_block)
+        self.assertNotIn('min-width', ov_block.group(1))
 
     def test_extract_prob_points_filters_zero_move_fills(self):
         bets = [
@@ -229,6 +240,26 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertEqual(snap2['summary']['openTraders'], 2)
         self.assertEqual(snap2['items'][0]['moveCount'], 2)
         self.assertEqual(snap2['items'][0]['volSeries'], [[h0, 160.0]])
+        # Status, open positions, and honest period baselines (m1 is <24h old at h0+1h+5s)
+        self.assertEqual(snap1['summary']['openCount'], 1)
+        self.assertEqual(snap1['summary']['resolvedCount'], 1)
+        self.assertEqual(snap1['summary']['resolvedNo'], 1)
+        self.assertEqual(snap1['summary']['openPositions'], 3)
+        self.assertEqual(snap1['summary']['avgGap'], -10.6)  # excludes resolved m2
+        self.assertEqual(snap1['summary']['medianGap'], -10.6)
+        self.assertEqual(snap1['items'][0]['status'], 'open')
+        self.assertEqual(snap1['items'][1]['status'], 'resolved')
+        self.assertEqual(snap1['items'][2]['status'], 'unlaunched')
+        self.assertIsNone(snap1['items'][0]['change24h'])  # never fakes 24h change before 24h age
+        self.assertEqual(snap1['items'][0]['vol24h'], 160.0)
+
+        # Once 25h have elapsed, change24h computes exact delta from cached bet history
+        snap3, _ = ref.build_snapshot(mini_catalog, live_markets, cache1, FakeReader({}), now_ms=h0 + 25 * ref.HOUR_MS)
+        self.assertEqual(snap3['items'][0]['change24h'], 0.0)  # was already 69.4% at h0+1h
+        self.assertEqual(snap3['items'][0]['vol24h'], 0.0)     # bet at h0 is >24h old
+        self.assertIsNone(snap3['items'][0]['change7d'])       # still <7d old
+        self.assertEqual(snap3['summary']['coverage24hCount'], 2)
+        self.assertEqual(snap3['summary']['coverage7dCount'], 0)
 
 
 if __name__ == '__main__':

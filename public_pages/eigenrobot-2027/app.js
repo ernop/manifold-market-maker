@@ -2,17 +2,42 @@
 
 (function () {
     const SVG_NS = 'http://www.w3.org/2000/svg';
+    const HOUR_MS = 3600000;
+    const DAY_MS = 24 * HOUR_MS;
+    const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+    const GAP_NEUTRAL = 2.0;   // +/- 2% treated as near-even with Astra
+    const DELTA_NEUTRAL = 0.5; // +/- 0.5% treated as flat over period
+    const STORAGE_PINS_KEY = 'eigenrobot2027_pins_v1';
+    const STORAGE_MOBILE_COLS_KEY = 'eigenrobot2027_mobile_cols_v1';
+
+    const COMPARE_PALETTE = [
+        '#4338ca', // indigo
+        '#0f766e', // teal
+        '#b91c1c', // crimson
+        '#b45309', // amber
+        '#0369a1', // ocean blue
+        '#6d28d9', // violet
+    ];
+    const COMPARE_DASHES = ['', '', '', '', '', '', '6 3', '3 2', '8 3 2 3'];
 
     const state = {
         data: null,
+        lastFetchMs: 0,
+        range: '7d',          // '24h' | '7d' | '30d' | 'all'
+        statusFilter: 'all',  // 'all' | 'open' | 'resolved'
+        chartView: 'summary', // 'summary' | 'categories' | 'selected' | 'all'
+        chartMode: 'delta',   // 'delta' (vs. Astra 0%) | 'price' (0-100%)
+        railTab: 'movers',    // 'movers' | 'categories'
+        mobileCols: 'compact', // 'compact' | 'full'
+        pinnedOnly: false,
+        pinned: new Set(),
         sorts: [
             { field: 'absGap', dir: 'desc' },
             { field: 'traders', dir: 'desc' },
             { field: 'id', dir: 'asc' },
         ],
         activePreset: 'absGap',
-        chartMode: 'price', // 'price' (0-100%) | 'delta' (vs. Astra 0%)
-        acctMode: 'all',    // 'all' | 'humans'
+        acctMode: 'all',      // 'all' | 'humans'
         weightMode: 'logVoice', // 'logVoice' | 'equal' | 'quad' | 'raw'
         sections: new Set(),
         query: '',
@@ -26,19 +51,19 @@
             { field: 'traders', dir: 'desc' },
             { field: 'id', dir: 'asc' },
         ],
-        gapAsc: [
-            { field: 'gap', dir: 'asc' },
+        movers: [
+            { field: 'periodChangeAbs', dir: 'desc' },
+            { field: 'periodVolume', dir: 'desc' },
+            { field: 'absGap', dir: 'desc' },
+        ],
+        volume: [
+            { field: 'periodVolume', dir: 'desc' },
             { field: 'traders', dir: 'desc' },
             { field: 'id', dir: 'asc' },
         ],
         traders: [
             { field: 'traders', dir: 'desc' },
             { field: 'volume', dir: 'desc' },
-            { field: 'id', dir: 'asc' },
-        ],
-        volume: [
-            { field: 'volume', dir: 'desc' },
-            { field: 'traders', dir: 'desc' },
             { field: 'id', dir: 'asc' },
         ],
         id: [{ field: 'id', dir: 'asc' }],
@@ -51,11 +76,69 @@
         astraLatest: 'desc',
         probability: 'desc',
         absGap: 'desc',
-        gap: 'asc',
+        periodChangeAbs: 'desc',
         traders: 'desc',
-        volume: 'desc',
-        liquidity: 'desc',
+        periodVolume: 'desc',
+        lastBetTime: 'desc',
     };
+
+    const FACTION_META = [
+        {
+            key: 'skeptic',
+            label: 'Mostly NO (\u22653 mkts)',
+            shortLabel: 'Mostly NO',
+            color: '#b91c1c',
+            desc: '3+ open markets, net open stake >= 88% NO',
+        },
+        {
+            key: 'selective',
+            label: 'Mixed (\u22653 mkts)',
+            shortLabel: 'Mixed',
+            color: '#4338ca',
+            desc: '3+ open markets across both YES and NO sides',
+        },
+        {
+            key: 'bull',
+            label: 'Mostly YES (\u22653 mkts)',
+            shortLabel: 'Mostly YES',
+            color: '#0f766e',
+            desc: '3+ open markets, net open stake >= 68% YES',
+        },
+        {
+            key: 'focused',
+            label: 'Focused (1\u20132 mkts)',
+            shortLabel: 'Focused',
+            color: '#64748b',
+            desc: 'Open positions in 1 or 2 specific claims',
+        },
+    ];
+
+    const WEIGHT_META = [
+        {
+            key: 'raw',
+            label: 'Raw stake',
+            manaSuffix: 'raw',
+            title: 'Weighted linearly by open mark-to-market mana at stake (price-setting capital)',
+        },
+        {
+            key: 'quad',
+            label: 'Quadratic',
+            manaSuffix: 'sqrt',
+            title: 'Sum of sqrt(|stake|) per position: 100x larger stake gets 10x weight',
+        },
+        {
+            key: 'logVoice',
+            label: 'Log-voice',
+            manaSuffix: '',
+            title: 'Each trader gets voice log(1 + total open stake), allocated by their own stake share per market',
+        },
+        {
+            key: 'equal',
+            label: 'Equal per trader',
+            manaSuffix: '',
+            title: 'Each active trader gets total voice 1.0, allocated by their own stake share per market',
+        },
+    ];
 
     function svgEl(tag, attrs) {
         const el = document.createElementNS(SVG_NS, tag);
@@ -65,8 +148,7 @@
         return el;
     }
 
-    // Crisp Manifold-style crossed-M mana glyph (matches manifold.markets visually
-    // without relying on system U+1E40 font fallback dots).
+    // Crisp Manifold-style crossed-M mana glyph
     function createManaIcon() {
         const svg = svgEl('svg', {
             class: 'mana-sym',
@@ -122,20 +204,12 @@
         return Number(val).toFixed(d) + '%';
     }
 
-    function fmtGap(val) {
+    function fmtSignedPct(val, decimals) {
         if (val === null || val === undefined || Number.isNaN(val)) return '\u2014';
+        const d = decimals === undefined ? 1 : decimals;
         const n = Number(val);
         const sign = n > 0 ? '+' : n < 0 ? '\u2212' : '';
-        return sign + Math.abs(n).toFixed(1) + '%';
-    }
-
-    function fmtGapSense(val) {
-        if (val === null || val === undefined || Number.isNaN(val)) return '\u2014';
-        const n = Number(val);
-        const mag = Math.abs(n).toFixed(1);
-        if (n < -0.05) return `${mag}% less likely`;
-        if (n > 0.05) return `${mag}% more likely`;
-        return 'Even with Astra';
+        return sign + Math.abs(n).toFixed(d) + '%';
     }
 
     function fmtTimestamp(iso) {
@@ -150,17 +224,425 @@
         });
     }
 
-    function fmtAxisDate(ms, spanMs) {
-        const dt = new Date(ms);
-        if (spanMs < 3 * 86400000) {
-            return dt.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric' });
-        }
-        return dt.toLocaleString(undefined, { month: 'short', day: 'numeric' });
+    function fmtRelativeAge(ms, nowMs) {
+        if (!ms) return '\u2014';
+        const diff = Math.max(0, (nowMs || Date.now()) - Number(ms));
+        const mins = Math.floor(diff / 60000);
+        if (mins < 1) return 'just now';
+        if (mins < 60) return `${mins}m`;
+        const hrs = Math.floor(mins / 60);
+        if (hrs < 48) return `${hrs}h`;
+        const days = Math.floor(hrs / 24);
+        return `${days}d`;
     }
 
-    // Per-row market sparkline with Astra's exact value pinned onto the dashed amber line
-    function buildSparkline(item) {
-        const W = 134;
+    function fmtHoverDate(ms, spanMs) {
+        const dt = new Date(ms);
+        if (spanMs <= 14 * DAY_MS) {
+            return dt.toLocaleString(undefined, {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+            });
+        }
+        return dt.toLocaleString(undefined, {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+        });
+    }
+
+    function percentile(sorted, p) {
+        if (!sorted.length) return null;
+        if (sorted.length === 1) return sorted[0];
+        const idx = p * (sorted.length - 1);
+        const lo = Math.floor(idx);
+        const hi = Math.ceil(idx);
+        if (lo === hi) return sorted[lo];
+        return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+    }
+
+    function parseAstraTimeline(item) {
+        const hist = Array.isArray(item.astraHistory) ? item.astraHistory : [];
+        const pts = [];
+        for (let i = 0; i < hist.length; i++) {
+            const h = hist[i];
+            const val = Number(h.value);
+            if (Number.isNaN(val)) continue;
+            const parsed = h.date ? Date.parse(`${h.date}T12:00:00Z`) : 0;
+            pts.push([i === 0 ? 0 : (Number.isNaN(parsed) ? 0 : parsed), val]);
+        }
+        if (!pts.length) {
+            pts.push([0, Number(item.astraInitial ?? item.astraLatest ?? 50)]);
+        }
+        pts.sort((a, b) => a[0] - b[0]);
+        return pts;
+    }
+
+    function astraAt(item, ts) {
+        const pts = item._astraPts;
+        if (!pts || !pts.length) return Number(item.astraLatest);
+        let val = pts[0][1];
+        for (let i = 1; i < pts.length; i++) {
+            if (pts[i][0] > ts) break;
+            val = pts[i][1];
+        }
+        return val;
+    }
+
+    // Evaluate a market's step-after probability at time t (returns null before market creation)
+    function sampleStepAt(pts, t) {
+        if (!pts || !pts.length || t < pts[0][0]) return null;
+        let val = pts[0][1];
+        for (let i = 1; i < pts.length; i++) {
+            if (pts[i][0] > t) break;
+            val = pts[i][1];
+        }
+        return val;
+    }
+
+    function enrichSnapshot(data) {
+        if (!data || !Array.isArray(data.items)) return data;
+        for (const it of data.items) {
+            it._astraPts = parseAstraTimeline(it);
+        }
+        return data;
+    }
+
+    // Persistence: localStorage + URL hash
+    function loadSavedPrefs() {
+        try {
+            const rawPins = localStorage.getItem(STORAGE_PINS_KEY);
+            if (rawPins) {
+                const arr = JSON.parse(rawPins);
+                if (Array.isArray(arr)) {
+                    for (const v of arr) {
+                        const n = Number(v);
+                        if (Number.isInteger(n) && n >= 1 && n <= 89) state.pinned.add(n);
+                    }
+                }
+            }
+            const mCols = localStorage.getItem(STORAGE_MOBILE_COLS_KEY);
+            if (mCols === 'compact' || mCols === 'full') state.mobileCols = mCols;
+        } catch (_) {
+            // Storage unavailable in private browsing
+        }
+    }
+
+    function savePinsLocal() {
+        try {
+            localStorage.setItem(STORAGE_PINS_KEY, JSON.stringify(Array.from(state.pinned).sort((a, b) => a - b)));
+        } catch (_) {
+            // Ignore storage quota errors
+        }
+    }
+
+    function saveMobileColsLocal() {
+        try {
+            localStorage.setItem(STORAGE_MOBILE_COLS_KEY, state.mobileCols);
+        } catch (_) {
+            // Ignore
+        }
+    }
+
+    function loadStateFromHash() {
+        const raw = (window.location.hash || '').replace(/^#/, '');
+        if (!raw) return;
+        const params = new URLSearchParams(raw);
+        const range = params.get('range');
+        if (['24h', '7d', '30d', 'all'].includes(range)) state.range = range;
+        const view = params.get('view');
+        if (['summary', 'categories', 'selected', 'all'].includes(view)) state.chartView = view;
+        const scale = params.get('scale');
+        if (['delta', 'price'].includes(scale)) state.chartMode = scale;
+        const st = params.get('status');
+        if (['all', 'open', 'resolved'].includes(st)) state.statusFilter = st;
+        const rail = params.get('rail');
+        if (['movers', 'categories'].includes(rail)) state.railTab = rail;
+        const cat = params.get('cat');
+        if (cat) {
+            state.sections.clear();
+            for (const c of cat.split(',').map((s) => s.trim()).filter(Boolean)) {
+                state.sections.add(c);
+            }
+        }
+        if (params.has('pin')) {
+            state.pinned.clear();
+            const pinStr = params.get('pin') || '';
+            for (const p of pinStr.split(',')) {
+                const n = Number(p);
+                if (Number.isInteger(n) && n >= 1 && n <= 89) state.pinned.add(n);
+            }
+        }
+        const q = params.get('q');
+        if (q) {
+            state.query = q;
+            const input = document.getElementById('text-filter');
+            if (input) input.value = q;
+        }
+        const sort = params.get('sort');
+        if (sort && PRESETS[sort]) {
+            state.activePreset = sort;
+            state.sorts = PRESETS[sort].map((s) => ({ ...s }));
+        }
+    }
+
+    function syncHashFromState() {
+        const params = new URLSearchParams();
+        if (state.range !== '7d') params.set('range', state.range);
+        if (state.chartView !== 'summary') params.set('view', state.chartView);
+        if (state.chartMode !== 'delta') params.set('scale', state.chartMode);
+        if (state.statusFilter !== 'all') params.set('status', state.statusFilter);
+        if (state.railTab !== 'movers') params.set('rail', state.railTab);
+        if (state.sections.size > 0) {
+            params.set('cat', Array.from(state.sections).sort((a, b) => a.localeCompare(b)).join(','));
+        }
+        if (state.pinned.size > 0) {
+            params.set('pin', Array.from(state.pinned).sort((a, b) => a - b).join(','));
+        }
+        if (state.query.trim()) params.set('q', state.query.trim());
+        if (state.activePreset && state.activePreset !== 'absGap') params.set('sort', state.activePreset);
+        const nextHash = params.toString() ? '#' + params.toString() : '';
+        if (window.location.hash !== nextHash) {
+            try {
+                history.replaceState(null, '', nextHash || window.location.pathname + window.location.search);
+            } catch (_) {
+                // Ignore history restrictions on file://
+            }
+        }
+    }
+
+    // Active period descriptor (never fabricates a 7d/30d delta when baselines don't exist yet)
+    function getPeriodSpec(items) {
+        const pool = items || (state.data ? state.data.items.filter((i) => i.live) : []);
+        const has7d = pool.some((it) => it.change7d !== null && it.change7d !== undefined);
+        const has30d = pool.some((it) => it.change30d !== null && it.change30d !== undefined);
+
+        if (state.range === '24h') {
+            return {
+                range: '24h',
+                deltaKey: 'change24h',
+                deltaLabel: '24h',
+                volKey: 'vol24h',
+                volLabel: '24h vol',
+                kpiVolLabel: '24h volume',
+                baselineNote: '',
+            };
+        }
+        if (state.range === '7d') {
+            return {
+                range: '7d',
+                deltaKey: has7d ? 'change7d' : 'change24h',
+                deltaLabel: has7d ? '7d' : '24h',
+                volKey: 'vol7d',
+                volLabel: '7d vol',
+                kpiVolLabel: '7d volume',
+                baselineNote: has7d ? '' : '24h moves shown (markets < 7d old)',
+            };
+        }
+        if (state.range === '30d') {
+            return {
+                range: '30d',
+                deltaKey: has30d ? 'change30d' : has7d ? 'change7d' : 'change24h',
+                deltaLabel: has30d ? '30d' : has7d ? '7d' : '24h',
+                volKey: 'vol30d',
+                volLabel: '30d vol',
+                kpiVolLabel: '30d volume',
+                baselineNote: has30d ? '' : has7d ? '7d moves shown (markets < 30d old)' : '24h moves shown (markets < 7d old)',
+            };
+        }
+        return {
+            range: 'all',
+            deltaKey: 'change24h',
+            deltaLabel: '24h',
+            volKey: 'volume',
+            volLabel: 'Volume',
+            kpiVolLabel: 'All-time volume',
+            baselineNote: '',
+        };
+    }
+
+    function getChartWindow(liveItems) {
+        const nowMs = (state.data && state.data.generatedAtMs) || Date.now();
+        let minStart = Infinity;
+        for (const it of liveItems) {
+            if (it.sparkline && it.sparkline.length) {
+                if (it.sparkline[0][0] < minStart) minStart = it.sparkline[0][0];
+            } else if (it.createdTime && it.createdTime < minStart) {
+                minStart = it.createdTime;
+            }
+        }
+        if (!Number.isFinite(minStart)) minStart = nowMs - DAY_MS;
+
+        let tMin = minStart;
+        if (state.range === '24h') {
+            tMin = nowMs - DAY_MS;
+        } else if (state.range === '7d') {
+            tMin = Math.max(minStart, nowMs - 7 * DAY_MS);
+        } else if (state.range === '30d') {
+            tMin = Math.max(minStart, nowMs - 30 * DAY_MS);
+        }
+        const tMax = Math.max(tMin + HOUR_MS, nowMs);
+        return { tMin, tMax, tSpan: tMax - tMin };
+    }
+
+    // Calendar-aligned X-axis ticks (zero duplicate date labels)
+    function buildTimeTicks(tMin, tMax, plotW) {
+        const span = Math.max(HOUR_MS, tMax - tMin);
+        const maxTicks = Math.max(4, Math.min(7, Math.floor(plotW / 72)));
+        const ticks = [];
+
+        if (span <= 36 * HOUR_MS) {
+            const hourSteps = [2, 3, 4, 6, 8, 12];
+            let stepHrs = 6;
+            for (const s of hourSteps) {
+                if (span / (s * HOUR_MS) <= maxTicks) {
+                    stepHrs = s;
+                    break;
+                }
+            }
+            const startDt = new Date(tMin);
+            startDt.setMinutes(0, 0, 0);
+            const rem = startDt.getHours() % stepHrs;
+            if (rem !== 0 || startDt.getTime() < tMin) {
+                startDt.setHours(startDt.getHours() + (stepHrs - rem));
+            }
+            let prevDay = '';
+            for (let ts = startDt.getTime(); ts <= tMax; ts += stepHrs * HOUR_MS) {
+                const dt = new Date(ts);
+                const dayKey = `${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}`;
+                const label = dayKey !== prevDay
+                    ? dt.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric' })
+                    : dt.toLocaleString(undefined, { hour: 'numeric' });
+                prevDay = dayKey;
+                ticks.push({ ts, label });
+            }
+        } else if (span <= 65 * DAY_MS) {
+            const daySteps = [1, 2, 3, 5, 7, 14];
+            let stepDays = 1;
+            for (const s of daySteps) {
+                if (span / (s * DAY_MS) <= maxTicks) {
+                    stepDays = s;
+                    break;
+                }
+            }
+            const dt = new Date(tMin);
+            dt.setHours(0, 0, 0, 0);
+            if (dt.getTime() < tMin) dt.setDate(dt.getDate() + 1);
+            while (dt.getTime() <= tMax) {
+                const ts = dt.getTime();
+                ticks.push({
+                    ts,
+                    label: dt.toLocaleString(undefined, { month: 'short', day: 'numeric' }),
+                });
+                dt.setDate(dt.getDate() + stepDays);
+            }
+        } else {
+            const monthSteps = [1, 2, 3];
+            let stepMonths = 1;
+            for (const s of monthSteps) {
+                if (span / (s * 30 * DAY_MS) <= maxTicks) {
+                    stepMonths = s;
+                    break;
+                }
+            }
+            const dt = new Date(tMin);
+            dt.setDate(1);
+            dt.setHours(0, 0, 0, 0);
+            if (dt.getTime() < tMin) dt.setMonth(dt.getMonth() + 1);
+            while (dt.getTime() <= tMax) {
+                const ts = dt.getTime();
+                ticks.push({
+                    ts,
+                    label: dt.toLocaleString(undefined, { month: 'short', year: dt.getMonth() === 0 ? '2-digit' : undefined }),
+                });
+                dt.setMonth(dt.getMonth() + stepMonths);
+            }
+        }
+
+        if (ticks.length < 2) {
+            return [
+                { ts: tMin, label: new Date(tMin).toLocaleString(undefined, { month: 'short', day: 'numeric' }) },
+                { ts: tMax, label: new Date(tMax).toLocaleString(undefined, { month: 'short', day: 'numeric' }) },
+            ];
+        }
+        return ticks;
+    }
+
+    // Adaptive volume binning so bars stay legible from 24h through 12 months
+    function buildVolumeBins(items, tMin, tMax, plotW) {
+        const span = Math.max(HOUR_MS, tMax - tMin);
+        const candidates = [
+            { ms: HOUR_MS, label: 'Vol/hr' },
+            { ms: 2 * HOUR_MS, label: 'Vol/2h' },
+            { ms: 4 * HOUR_MS, label: 'Vol/4h' },
+            { ms: 6 * HOUR_MS, label: 'Vol/6h' },
+            { ms: 12 * HOUR_MS, label: 'Vol/12h' },
+            { ms: DAY_MS, label: 'Vol/day' },
+            { ms: 7 * DAY_MS, label: 'Vol/wk' },
+        ];
+        const maxBins = Math.max(10, Math.floor(plotW / 8));
+        let chosen = candidates[candidates.length - 1];
+        for (const c of candidates) {
+            if (span / c.ms <= maxBins) {
+                chosen = c;
+                break;
+            }
+        }
+        const map = new Map();
+        for (const it of items) {
+            for (const [bMs, amt] of it.volSeries || []) {
+                if (bMs + HOUR_MS < tMin || bMs > tMax) continue;
+                const key = Math.floor(bMs / chosen.ms) * chosen.ms;
+                map.set(key, (map.get(key) || 0) + Number(amt));
+            }
+        }
+        const bins = Array.from(map.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([ts, vol]) => ({ ts, vol }));
+        return { binMs: chosen.ms, label: chosen.label, bins };
+    }
+
+    function buildStepPath(coords) {
+        const parts = [];
+        for (let i = 0; i < coords.length; i++) {
+            const [x, y] = coords[i];
+            if (i === 0) {
+                parts.push(`M${x.toFixed(1)},${y.toFixed(1)}`);
+            } else {
+                const prevY = coords[i - 1][1];
+                parts.push(`L${x.toFixed(1)},${prevY.toFixed(1)}`);
+                parts.push(`L${x.toFixed(1)},${y.toFixed(1)}`);
+            }
+        }
+        return parts.join(' ');
+    }
+
+    function extractWindowSeries(item, tMin, tMax) {
+        const pts = item.sparkline || [];
+        if (!pts.length) return [];
+        const firstTs = pts[0][0];
+        if (firstTs > tMax) return [];
+        const startTs = Math.max(tMin, firstTs);
+        const startVal = sampleStepAt(pts, startTs);
+        if (startVal === null) return [];
+        const out = [[startTs, startVal]];
+        for (const [ts, val] of pts) {
+            if (ts <= startTs) continue;
+            if (ts > tMax) break;
+            out.push([ts, val]);
+        }
+        const lastVal = out[out.length - 1][1];
+        if (out[out.length - 1][0] < tMax) {
+            out.push([tMax, lastVal]);
+        }
+        return out;
+    }
+
+    // Per-row sparkline synced to the active time window with Astra's number pinned inside
+    function buildSparkline(item, tMin, tMax) {
+        const W = 128;
         const H = 26;
         const LABEL_W = 28;
         const PAD_R = 4;
@@ -169,11 +651,10 @@
         const plotX1 = W - PAD_R;
         const innerW = plotX1 - plotX0;
         const innerH = H - PAD_Y * 2;
+        const span = Math.max(HOUR_MS, tMax - tMin);
 
-        const yFor = (pct) => {
-            const clamped = Math.max(0, Math.min(100, Number(pct)));
-            return PAD_Y + innerH * (1 - clamped / 100);
-        };
+        const xFor = (ts) => plotX0 + Math.max(0, Math.min(1, (ts - tMin) / span)) * innerW;
+        const yFor = (pct) => PAD_Y + innerH * (1 - Math.max(0, Math.min(100, Number(pct))) / 100);
 
         const svg = svgEl('svg', {
             class: 'sparkline',
@@ -202,7 +683,6 @@
         const astraYNum = yFor(item.astraLatest);
         const astraY = astraYNum.toFixed(1);
 
-        // Pin Astra's exact number right next to the amber reference line (clamped inside SVG height)
         const labelY = Math.max(8, Math.min(H - 2, astraYNum + 3));
         const astraTxt = svgEl('text', {
             x: (plotX0 - 5).toFixed(1),
@@ -215,37 +695,18 @@
         astraTxt.textContent = `${Math.round(item.astraLatest)}%`;
         svg.appendChild(astraTxt);
 
-        const pts = item.sparkline || [];
-        if (pts.length >= 2) {
-            const t0 = pts[0][0];
-            const t1 = pts[pts.length - 1][0];
-            const span = Math.max(1, t1 - t0);
-            const coords = pts.map(([ts, pct]) => [
-                plotX0 + ((ts - t0) / span) * innerW,
-                yFor(pct),
-            ]);
-
+        const winPts = item.live ? extractWindowSeries(item, tMin, tMax) : [];
+        if (winPts.length >= 2) {
+            const coords = winPts.map(([ts, pct]) => [xFor(ts), yFor(pct)]);
             const strokeColor =
-                item.gap < -0.05 ? '#b91c1c' : item.gap > 0.05 ? '#0f766e' : '#64748b';
+                item.gap <= -GAP_NEUTRAL ? '#b91c1c' : item.gap >= GAP_NEUTRAL ? '#0f766e' : '#475569';
             const fillColor =
-                item.gap < -0.05
-                    ? 'rgba(185, 28, 28, 0.13)'
-                    : item.gap > 0.05
-                        ? 'rgba(15, 118, 110, 0.14)'
+                item.gap <= -GAP_NEUTRAL
+                    ? 'rgba(185, 28, 28, 0.12)'
+                    : item.gap >= GAP_NEUTRAL
+                        ? 'rgba(15, 118, 110, 0.13)'
                         : 'none';
-
-            const pathParts = [];
-            for (let i = 0; i < coords.length; i++) {
-                const [x, y] = coords[i];
-                if (i === 0) {
-                    pathParts.push(`M${x.toFixed(1)},${y.toFixed(1)}`);
-                } else {
-                    const prevY = coords[i - 1][1];
-                    pathParts.push(`L${x.toFixed(1)},${prevY.toFixed(1)}`);
-                    pathParts.push(`L${x.toFixed(1)},${y.toFixed(1)}`);
-                }
-            }
-            const lineD = pathParts.join(' ');
+            const lineD = buildStepPath(coords);
 
             if (fillColor !== 'none') {
                 const firstX = coords[0][0].toFixed(1);
@@ -276,7 +737,7 @@
                     d: lineD,
                     fill: 'none',
                     stroke: strokeColor,
-                    'stroke-width': 1.6,
+                    'stroke-width': 1.55,
                     'stroke-linejoin': 'round',
                     'stroke-linecap': 'round',
                 })
@@ -287,7 +748,7 @@
                 svgEl('circle', {
                     cx: endX.toFixed(1),
                     cy: endY.toFixed(1),
-                    r: 2.2,
+                    r: 2.1,
                     fill: strokeColor,
                 })
             );
@@ -306,7 +767,6 @@
             );
         }
 
-        // Amber diamond marker right at Astra's start position on the plot edge
         const dSize = 2.4;
         svg.appendChild(
             svgEl('polygon', {
@@ -317,12 +777,12 @@
 
         const titleEl = svgEl('title');
         if (item.live) {
-            const vals = pts.map((p) => p[1]);
+            const vals = winPts.map((p) => p[1]);
             const lo = vals.length ? Math.min(...vals) : item.probability;
             const hi = vals.length ? Math.max(...vals) : item.probability;
             titleEl.textContent =
-                `Market history — Astra: ${item.astraLatest}% | Market: ${item.probability}% ` +
-                `(range ${lo.toFixed(1)}%\u2013${hi.toFixed(1)}%, ${item.moveCount || 0} moves)`;
+                `Market history (${state.range}) \u2014 Astra: ${item.astraLatest}% | Market: ${item.probability}% ` +
+                `(window range ${lo.toFixed(1)}%\u2013${hi.toFixed(1)}%, ${item.moveCount || 0} moves)`;
         } else {
             titleEl.textContent = `Astra: ${item.astraLatest}% (not yet launched on Manifold)`;
         }
@@ -330,29 +790,383 @@
         return svg;
     }
 
-    // Evaluate a market's step-after probability at time t (returns null before market creation)
-    function sampleStepAt(pts, t) {
-        if (!pts || !pts.length || t < pts[0][0]) return null;
-        let val = pts[0][1];
-        for (let i = 1; i < pts.length; i++) {
-            if (pts[i][0] > t) break;
-            val = pts[i][1];
+    function getSpotlightItems(liveItems, period) {
+        if (state.pinned.size > 0) {
+            const pinnedList = liveItems.filter((it) => state.pinned.has(it.id));
+            if (pinnedList.length) return { items: pinnedList, mode: 'pinned' };
         }
-        return val;
+        const withDelta = liveItems
+            .filter((it) => it[period.deltaKey] !== null && it[period.deltaKey] !== undefined && Math.abs(it[period.deltaKey]) >= DELTA_NEUTRAL)
+            .sort((a, b) => Math.abs(b[period.deltaKey]) - Math.abs(a[period.deltaKey]) || Number(b.volume || 0) - Number(a.volume || 0));
+        if (withDelta.length) {
+            return { items: withDelta.slice(0, 5), mode: 'movers' };
+        }
+        const byGap = liveItems
+            .slice()
+            .sort((a, b) => Number(b.absGap || 0) - Number(a.absGap || 0));
+        return { items: byGap.slice(0, 5), mode: 'gap' };
+    }
+
+    function computeCohortSeries(liveItems, tMin, tMax, sampleN, isDelta) {
+        const samples = [];
+        const span = Math.max(HOUR_MS, tMax - tMin);
+        for (let i = 0; i <= sampleN; i++) {
+            const ts = tMin + (span * i) / sampleN;
+            const vals = [];
+            const astras = [];
+            for (const it of liveItems) {
+                const v = sampleStepAt(it.sparkline, ts);
+                if (v === null) continue;
+                const aVal = astraAt(it, ts);
+                vals.push(isDelta ? v - aVal : v);
+                astras.push(aVal);
+            }
+            if (!vals.length) continue;
+            vals.sort((a, b) => a - b);
+            astras.sort((a, b) => a - b);
+            samples.push({
+                ts,
+                n: vals.length,
+                p10: percentile(vals, 0.1),
+                p25: percentile(vals, 0.25),
+                p50: percentile(vals, 0.5),
+                p75: percentile(vals, 0.75),
+                p90: percentile(vals, 0.9),
+                astraMed: percentile(astras, 0.5),
+            });
+        }
+        return samples;
+    }
+
+    // Greedy vertical label de-overlap for right-edge direct annotations
+    function layoutEdgeLabels(entries, yTop, yBot, minGap) {
+        const sorted = entries.slice().sort((a, b) => a.y - b.y);
+        for (let i = 0; i < sorted.length; i++) {
+            sorted[i].ly = Math.max(yTop, Math.min(yBot, sorted[i].y));
+            if (i > 0 && sorted[i].ly - sorted[i - 1].ly < minGap) {
+                sorted[i].ly = sorted[i - 1].ly + minGap;
+            }
+        }
+        if (sorted.length && sorted[sorted.length - 1].ly > yBot) {
+            sorted[sorted.length - 1].ly = yBot;
+            for (let i = sorted.length - 2; i >= 0; i--) {
+                if (sorted[i + 1].ly - sorted[i].ly < minGap) {
+                    sorted[i].ly = Math.max(yTop, sorted[i + 1].ly - minGap);
+                }
+            }
+        }
+        return sorted;
+    }
+
+    function renderChartLegend(mode, spotMode, volLabel) {
+        const el = document.getElementById('overview-legend');
+        if (!el) return;
+        el.textContent = '';
+
+        const items = [];
+        if (state.chartView === 'summary') {
+            items.push({ cls: 'leg-line leg-median', txt: 'Median' });
+            items.push({ cls: 'leg-swatch leg-iqr', txt: 'Middle 50% (IQR)' });
+            items.push({ cls: 'leg-line leg-astra-dash', txt: 'Astra' });
+            if (spotMode === 'movers') {
+                items.push({ cls: 'leg-line leg-pos', txt: 'Top mover up' });
+                items.push({ cls: 'leg-line leg-neg', txt: 'Top mover down' });
+            } else if (spotMode === 'pinned') {
+                items.push({ cls: 'leg-line leg-pos', txt: 'Pinned claims' });
+            }
+            if (volLabel) items.push({ cls: 'leg-bar leg-vol', txt: volLabel });
+        } else if (state.chartView === 'categories') {
+            items.push({ cls: 'leg-line leg-median', txt: 'Category median' });
+            items.push({ cls: 'leg-swatch leg-iqr', txt: 'Middle 50%' });
+            items.push({ cls: 'leg-line leg-astra-dash', txt: 'Astra' });
+        } else if (state.chartView === 'selected') {
+            items.push({ cls: 'leg-line leg-astra-dash', txt: state.chartMode === 'delta' ? 'Astra (0%)' : 'Astra guides' });
+            if (volLabel) items.push({ cls: 'leg-bar leg-vol', txt: volLabel });
+        } else {
+            items.push({ cls: 'leg-line leg-median', txt: 'Median' });
+            items.push({ cls: 'leg-line leg-pos', txt: 'Above Astra (\u22652%)' });
+            items.push({ cls: 'leg-line leg-neg', txt: 'Below Astra (\u22652%)' });
+            if (volLabel) items.push({ cls: 'leg-bar leg-vol', txt: volLabel });
+        }
+
+        for (const it of items) {
+            const span = document.createElement('span');
+            span.className = 'leg-item';
+            const mark = document.createElement('span');
+            mark.className = it.cls;
+            span.appendChild(mark);
+            span.appendChild(document.createTextNode(it.txt));
+            el.appendChild(span);
+        }
+    }
+
+    function renderSelectedTray(items, paletteColors, period) {
+        const tray = document.getElementById('selected-tray');
+        if (!tray) return;
+        const showTray = state.chartView === 'selected' || state.pinned.size > 0;
+        if (!showTray || !items.length) {
+            tray.hidden = true;
+            tray.textContent = '';
+            return;
+        }
+        tray.hidden = false;
+        tray.textContent = '';
+
+        const header = document.createElement('span');
+        header.className = 'filter-chip-label';
+        header.textContent = state.pinned.size > 0 ? 'Pinned:' : 'Previewing top movers:';
+        tray.appendChild(header);
+
+        items.forEach((it, idx) => {
+            const pill = document.createElement('span');
+            pill.className = 'pin-pill';
+            const sw = document.createElement('span');
+            sw.className = 'pin-swatch';
+            sw.style.background = paletteColors[idx] || '#4338ca';
+            pill.appendChild(sw);
+
+            const txt = document.createElement('span');
+            txt.className = 'pin-pill-title';
+            const dVal = it[period.deltaKey];
+            const dStr = dVal !== null && dVal !== undefined ? ` (${fmtSignedPct(dVal, 1)})` : '';
+            txt.textContent = `#${it.id} ${it.displayTitle || it.title} \u00b7 ${fmtPct(it.probability, 1)}${dStr}`;
+            txt.title = `#${it.id} ${it.displayTitle || it.title} \u2014 Astra ${Math.round(it.astraLatest)}%, Market ${fmtPct(it.probability, 1)}`;
+            pill.appendChild(txt);
+
+            if (state.pinned.has(it.id)) {
+                const rm = document.createElement('button');
+                rm.type = 'button';
+                rm.className = 'pin-pill-x';
+                rm.title = `Unpin #${it.id}`;
+                rm.textContent = '\u00d7';
+                rm.addEventListener('click', () => togglePin(it.id));
+                pill.appendChild(rm);
+            }
+            tray.appendChild(pill);
+        });
+
+        if (state.pinned.size > 1) {
+            const clr = document.createElement('button');
+            clr.type = 'button';
+            clr.className = 'filter-clear-btn';
+            clr.textContent = 'Clear pins';
+            clr.addEventListener('click', () => {
+                state.pinned.clear();
+                state.pinnedOnly = false;
+                savePinsLocal();
+                renderAll();
+            });
+            tray.appendChild(clr);
+        }
+    }
+
+    function renderCategoriesSmallMultiples(allLive, win, period) {
+        const wrap = document.getElementById('overview-chart-wrap');
+        const readout = document.getElementById('overview-readout');
+        const isDelta = state.chartMode === 'delta';
+
+        const bySec = new Map();
+        for (const it of allLive) {
+            if (it.isResolved && state.statusFilter === 'open') continue;
+            if (!bySec.has(it.section)) bySec.set(it.section, []);
+            bySec.get(it.section).push(it);
+        }
+        const groups = Array.from(bySec.entries())
+            .map(([sec, list]) => {
+                const gaps = list.map((i) => Number(i.gap || 0)).sort((a, b) => a - b);
+                const deltas = list
+                    .map((i) => i[period.deltaKey])
+                    .filter((v) => v !== null && v !== undefined);
+                const medGap = percentile(gaps, 0.5);
+                const avgDelta = deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : null;
+                return { sec, list, medGap, avgDelta };
+            })
+            .sort((a, b) => (a.medGap ?? 0) - (b.medGap ?? 0));
+
+        renderChartLegend('categories', '', '');
+        if (readout) {
+            readout.classList.remove('has-hover');
+            readout.textContent = isDelta
+                ? 'Eight categories on a shared scale (median Market \u2212 Astra + middle 50% band). Selecting a category filters the page.'
+                : 'Eight categories on a shared 0%\u2013100% scale (median probability + middle 50% band vs. median Astra).';
+        }
+        renderSelectedTray([], [], period);
+
+        let yMin = 0;
+        let yMax = 100;
+        if (isDelta) {
+            yMin = -50;
+            yMax = 30;
+            for (const g of groups) {
+                for (const it of g.list) {
+                    for (const [ts, pct] of extractWindowSeries(it, win.tMin, win.tMax)) {
+                        const diff = pct - astraAt(it, ts);
+                        if (diff < yMin) yMin = Math.max(-100, Math.floor(diff / 10) * 10);
+                        if (diff > yMax) yMax = Math.min(100, Math.ceil(diff / 10) * 10);
+                    }
+                }
+            }
+        }
+
+        const grid = document.createElement('div');
+        grid.className = 'cat-multiples';
+
+        for (const g of groups) {
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = 'cat-tile' + (state.sections.has(g.sec) ? ' cat-tile-active' : '');
+            tile.title = state.sections.has(g.sec) ? `Remove ${g.sec} filter` : `Filter by ${g.sec}`;
+            tile.addEventListener('click', () => toggleSection(g.sec));
+
+            const top = document.createElement('div');
+            top.className = 'cat-tile-top';
+            const name = document.createElement('span');
+            name.className = 'cat-tile-name';
+            name.textContent = g.sec;
+            const nEl = document.createElement('span');
+            nEl.className = 'cat-tile-n';
+            nEl.textContent = String(g.list.length);
+            top.appendChild(name);
+            top.appendChild(nEl);
+            tile.appendChild(top);
+
+            const nums = document.createElement('div');
+            nums.className = 'cat-tile-nums';
+            const gapEl = document.createElement('span');
+            gapEl.className = g.medGap <= -GAP_NEUTRAL ? 'gap-neg' : g.medGap >= GAP_NEUTRAL ? 'gap-pos' : 'gap-zero';
+            gapEl.textContent = fmtSignedPct(g.medGap, 1);
+            const delEl = document.createElement('span');
+            delEl.className = g.avgDelta === null
+                ? 'cell-muted'
+                : g.avgDelta <= -DELTA_NEUTRAL
+                    ? 'gap-neg'
+                    : g.avgDelta >= DELTA_NEUTRAL
+                        ? 'gap-pos'
+                        : 'gap-zero';
+            delEl.textContent = g.avgDelta === null ? '\u2014' : `${period.deltaLabel} ${fmtSignedPct(g.avgDelta, 1)}`;
+            nums.appendChild(gapEl);
+            nums.appendChild(delEl);
+            tile.appendChild(nums);
+
+            const W = 180;
+            const H = 74;
+            const PL = 24;
+            const PR = 6;
+            const PT = 6;
+            const PB = 14;
+            const pw = W - PL - PR;
+            const ph = H - PT - PB;
+            const xFor = (ts) => PL + ((ts - win.tMin) / win.tSpan) * pw;
+            const yFor = (val) => PT + ph * (1 - (Math.max(yMin, Math.min(yMax, val)) - yMin) / (yMax - yMin));
+
+            const svg = svgEl('svg', {
+                viewBox: `0 0 ${W} ${H}`,
+                'aria-hidden': 'true',
+            });
+
+            const refVal = isDelta ? 0 : 50;
+            const refY = yFor(refVal);
+            svg.appendChild(
+                svgEl('line', {
+                    x1: PL,
+                    x2: W - PR,
+                    y1: refY.toFixed(1),
+                    y2: refY.toFixed(1),
+                    stroke: isDelta ? '#d97706' : '#e5e9f0',
+                    'stroke-width': isDelta ? 1.15 : 1,
+                    'stroke-dasharray': isDelta ? '3 2' : '',
+                })
+            );
+
+            for (const tk of isDelta ? [yMin, 0] : [0, 50, 100]) {
+                const ty = yFor(tk);
+                const lbl = svgEl('text', {
+                    x: PL - 3,
+                    y: (ty + 3).toFixed(1),
+                    'text-anchor': 'end',
+                    'font-size': 8,
+                    fill: isDelta && tk === 0 ? '#b45309' : '#808b99',
+                });
+                lbl.textContent = isDelta ? (tk === 0 ? '0' : `${tk}`) : `${tk}`;
+                svg.appendChild(lbl);
+            }
+
+            const samples = computeCohortSeries(g.list, win.tMin, win.tMax, 36, isDelta);
+            if (samples.length >= 2) {
+                const iqrTop = samples.map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p75).toFixed(1)}`).join(' L');
+                const iqrBot = samples.slice().reverse().map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p25).toFixed(1)}`).join(' L');
+                svg.appendChild(
+                    svgEl('path', {
+                        d: `M${iqrTop} L${iqrBot} Z`,
+                        fill: 'rgba(71, 85, 105, 0.16)',
+                    })
+                );
+
+                if (!isDelta) {
+                    const aD = samples
+                        .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.astraMed).toFixed(1)}`)
+                        .join(' ');
+                    svg.appendChild(
+                        svgEl('path', {
+                            d: aD,
+                            fill: 'none',
+                            stroke: '#d97706',
+                            'stroke-width': 1.1,
+                            'stroke-dasharray': '3 2',
+                        })
+                    );
+                }
+
+                const medColor = g.medGap <= -GAP_NEUTRAL ? '#b91c1c' : g.medGap >= GAP_NEUTRAL ? '#0f766e' : '#111111';
+                const mD = samples
+                    .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.p50).toFixed(1)}`)
+                    .join(' ');
+                svg.appendChild(
+                    svgEl('path', {
+                        d: mD,
+                        fill: 'none',
+                        stroke: medColor,
+                        'stroke-width': 1.8,
+                        'stroke-linejoin': 'round',
+                    })
+                );
+            }
+
+            tile.appendChild(svg);
+            grid.appendChild(tile);
+        }
+
+        wrap.appendChild(grid);
     }
 
     function renderOverviewChart(visibleAll) {
         const wrap = document.getElementById('overview-chart-wrap');
         const titleEl = document.getElementById('overview-title');
-        const liveItems = visibleAll.filter((it) => it.live && it.sparkline && it.sparkline.length >= 2);
+        const scopeEl = document.getElementById('overview-scope');
+        const readout = document.getElementById('overview-readout');
+        if (!wrap) return;
 
-        if (state.sections.size === 1) {
-            const only = Array.from(state.sections)[0];
-            titleEl.textContent = `${only} markets over time (${liveItems.length})`;
-        } else if (state.sections.size > 1) {
-            titleEl.textContent = `Filtered markets over time (${liveItems.length})`;
+        const liveItems = visibleAll.filter((it) => it.live && it.sparkline && it.sparkline.length >= 2);
+        const period = getPeriodSpec(liveItems);
+        const isDelta = state.chartMode === 'delta';
+
+        if (state.chartView === 'categories') {
+            titleEl.textContent = isDelta ? 'Categories vs. Astra' : 'Category probabilities';
+        } else if (state.chartView === 'selected') {
+            titleEl.textContent = state.pinned.size > 0 ? 'Pinned claims comparison' : 'Top recent movers comparison';
+        } else if (state.chartView === 'all') {
+            titleEl.textContent = isDelta ? 'All lines vs. Astra' : 'All market probabilities';
         } else {
-            titleEl.textContent = `All live markets over time (${liveItems.length})`;
+            titleEl.textContent = isDelta ? 'Market vs. Astra over time' : 'Market probability over time';
+        }
+
+        if (scopeEl) {
+            const catText = state.sections.size === 1
+                ? ` \u00b7 ${Array.from(state.sections)[0]}`
+                : state.sections.size > 1
+                    ? ` \u00b7 ${state.sections.size} categories`
+                    : '';
+            scopeEl.textContent = `${liveItems.length} claims${catText} \u00b7 ${state.range}`;
         }
 
         wrap.textContent = '';
@@ -361,63 +1175,95 @@
             empty.className = 'empty-row';
             empty.textContent = 'No live markets match the current filter.';
             wrap.appendChild(empty);
+            renderSelectedTray([], [], period);
             return;
         }
 
-        const W = 1000;
-        const H = 256;
-        const PAD_L = 46;
-        const PAD_R = 20;
-        const PLOT_T = 14;
-        const PLOT_B = 186;
-        const VOL_T = 198;
-        const VOL_B = 236;
-        const plotW = W - PAD_L - PAD_R;
-        const plotH = PLOT_B - PLOT_T;
-        const volH = VOL_B - VOL_T;
+        const win = getChartWindow(liveItems);
 
-        let tMin = Infinity;
-        let tMax = -Infinity;
-        for (const it of liveItems) {
-            const first = it.sparkline[0][0];
-            const last = it.sparkline[it.sparkline.length - 1][0];
-            if (first < tMin) tMin = first;
-            if (last > tMax) tMax = last;
+        if (state.chartView === 'categories') {
+            const allLive = state.data.items.filter((it) => it.live && it.sparkline && it.sparkline.length >= 2);
+            renderCategoriesSmallMultiples(allLive, win, period);
+            return;
         }
-        const tSpan = Math.max(3600000, tMax - tMin);
-        const xFor = (ts) => PAD_L + ((ts - tMin) / tSpan) * plotW;
 
-        const isDelta = state.chartMode === 'delta';
+        // Responsive SVG dimensions matched to real container pixel width (zero mobile clipping!)
+        const measuredW = Math.round(wrap.clientWidth || 760);
+        const W = Math.max(300, Math.min(920, measuredW));
+        const narrow = W < 520;
+        const showEdgeLabels = !narrow && (state.chartView === 'summary' || state.chartView === 'selected');
+
+        const PAD_L = narrow ? 38 : 46;
+        const PAD_R = showEdgeLabels ? 86 : 16;
+        const PLOT_T = 14;
+        const PLOT_H = narrow ? 172 : 226;
+        const PLOT_B = PLOT_T + PLOT_H;
+        const VOL_GAP = 22;
+        const VOL_T = PLOT_B + VOL_GAP;
+        const VOL_H = 38;
+        const VOL_B = VOL_T + VOL_H;
+        const H = VOL_B + 22;
+        const plotW = Math.max(120, W - PAD_L - PAD_R);
+
+        const xFor = (ts) => PAD_L + Math.max(0, Math.min(1, (ts - win.tMin) / win.tSpan)) * plotW;
+
+        const spotlight = getSpotlightItems(liveItems, period);
+        const chartItems = state.chartView === 'selected' ? spotlight.items : liveItems;
+        const volItems = state.chartView === 'selected' ? spotlight.items : liveItems;
+
         let yMin = 0;
         let yMax = 100;
         if (isDelta) {
-            let maxAbs = 20;
-            for (const it of liveItems) {
-                for (const [, pct] of it.sparkline) {
-                    const diff = Math.abs(pct - it.astraLatest);
-                    if (diff > maxAbs) maxAbs = diff;
+            let lo = -25;
+            let hi = 15;
+            for (const it of chartItems) {
+                for (const [ts, pct] of extractWindowSeries(it, win.tMin, win.tMax)) {
+                    const diff = pct - astraAt(it, ts);
+                    if (diff < lo) lo = diff;
+                    if (diff > hi) hi = diff;
                 }
             }
-            const bound = Math.min(100, Math.ceil(maxAbs / 10) * 10);
-            yMin = -bound;
-            yMax = bound;
+            yMin = Math.max(-100, Math.floor(lo / 10) * 10);
+            yMax = Math.min(100, Math.ceil(hi / 10) * 10);
+            if (yMax - yMin < 30) {
+                yMin = Math.max(-100, yMin - 10);
+                yMax = Math.min(100, yMax + 10);
+            }
         }
-        const yFor = (val) => {
-            const clamped = Math.max(yMin, Math.min(yMax, Number(val)));
-            return PLOT_T + plotH * (1 - (clamped - yMin) / (yMax - yMin));
-        };
+        const yFor = (val) => PLOT_T + PLOT_H * (1 - (Math.max(yMin, Math.min(yMax, Number(val))) - yMin) / (yMax - yMin));
+
+        const volObj = buildVolumeBins(volItems, win.tMin, win.tMax, plotW);
+        renderChartLegend(state.chartMode, spotlight.mode, volObj.label);
 
         const svg = svgEl('svg', {
             class: 'overview-svg',
             viewBox: `0 0 ${W} ${H}`,
             role: 'img',
-            'aria-label': 'Combined chart of live Manifold market prices, hourly volume, and Astra predictions over time',
+            'aria-label': 'Interactive time-series chart of Manifold probabilities, Market minus Astra gaps, and trading volume',
         });
 
-        // Horizontal Y-axis gridlines
-        const yTicks = isDelta
-            ? [yMin, yMin / 2, 0, yMax / 2, yMax]
-            : [0, 25, 50, 75, 100];
+        const clipId = 'plot-clip-' + Math.random().toString(36).slice(2, 8);
+        const defs = svgEl('defs');
+        const clip = svgEl('clipPath', { id: clipId });
+        clip.appendChild(svgEl('rect', { x: PAD_L - 2, y: PLOT_T - 5, width: plotW + 8, height: PLOT_H + 10 }));
+        defs.appendChild(clip);
+        svg.appendChild(defs);
+
+        // Y-axis ticks & horizontal gridlines
+        let yTicks;
+        if (!isDelta) {
+            yTicks = [0, 25, 50, 75, 100];
+        } else {
+            const spanY = yMax - yMin;
+            const stepY = spanY <= 50 ? 10 : spanY <= 100 ? 20 : 25;
+            yTicks = [];
+            const firstT = Math.ceil(yMin / stepY) * stepY;
+            for (let t = firstT; t <= yMax; t += stepY) yTicks.push(t);
+            if (!yTicks.includes(0) && yMin <= 0 && yMax >= 0) {
+                yTicks.push(0);
+                yTicks.sort((a, b) => a - b);
+            }
+        }
         for (const tick of yTicks) {
             const y = yFor(tick);
             const isZeroDelta = isDelta && tick === 0;
@@ -427,8 +1273,8 @@
                     x2: W - PAD_R,
                     y1: y.toFixed(1),
                     y2: y.toFixed(1),
-                    stroke: isZeroDelta ? '#d97706' : '#eceff3',
-                    'stroke-width': isZeroDelta ? 1.4 : 1,
+                    stroke: isZeroDelta ? '#d97706' : '#eceff4',
+                    'stroke-width': isZeroDelta ? 1.45 : 1,
                     'stroke-dasharray': isZeroDelta ? '4 3' : '',
                 })
             );
@@ -436,7 +1282,7 @@
                 x: PAD_L - 6,
                 y: (y + 3.5).toFixed(1),
                 'text-anchor': 'end',
-                'font-size': 10,
+                'font-size': narrow ? 9.5 : 10,
                 fill: isZeroDelta ? '#b45309' : '#6b7280',
                 'font-weight': isZeroDelta ? 600 : 400,
             });
@@ -446,11 +1292,12 @@
             svg.appendChild(lbl);
         }
 
-        // Shared time X-axis grid & labels
-        const tickCount = 5;
-        for (let i = 0; i <= tickCount; i++) {
-            const ts = tMin + (tSpan * i) / tickCount;
-            const x = xFor(ts);
+        // Calendar-aligned X-axis grid & labels (deduplicated & spacing-checked)
+        const xTicks = buildTimeTicks(win.tMin, win.tMax, plotW);
+        let lastLabelX = -1e9;
+        for (let i = 0; i < xTicks.length; i++) {
+            const tk = xTicks[i];
+            const x = xFor(tk.ts);
             svg.appendChild(
                 svgEl('line', {
                     x1: x.toFixed(1),
@@ -461,32 +1308,28 @@
                     'stroke-width': 1,
                 })
             );
+            if (x - lastLabelX < 52) continue;
+            const anchor = x - PAD_L < 26 ? 'start' : (W - PAD_R - x) < 26 ? 'end' : 'middle';
             const lbl = svgEl('text', {
                 x: x.toFixed(1),
                 y: H - 5,
-                'text-anchor': i === 0 ? 'start' : i === tickCount ? 'end' : 'middle',
-                'font-size': 10,
+                'text-anchor': anchor,
+                'font-size': narrow ? 9.5 : 10,
                 fill: '#6b7280',
             });
-            lbl.textContent = fmtAxisDate(ts, tSpan);
+            lbl.textContent = tk.label;
             svg.appendChild(lbl);
+            lastLabelX = x;
         }
 
-        // Lower strip: aggregated hourly trading volume bars across visible live markets
-        const volByHour = new Map();
-        for (const it of liveItems) {
-            for (const [bMs, amt] of it.volSeries || []) {
-                if (bMs < tMin - 3600000 || bMs > tMax + 3600000) continue;
-                volByHour.set(bMs, (volByHour.get(bMs) || 0) + Number(amt));
-            }
-        }
+        // Clearly separated adaptive volume strip below plot
         svg.appendChild(
             svgEl('line', {
                 x1: PAD_L,
                 x2: W - PAD_R,
                 y1: VOL_T,
                 y2: VOL_T,
-                stroke: '#f3f5f8',
+                stroke: '#e8ecf1',
                 'stroke-width': 1,
             })
         );
@@ -496,7 +1339,7 @@
                 x2: W - PAD_R,
                 y1: VOL_B,
                 y2: VOL_B,
-                stroke: '#dfe3e8',
+                stroke: '#d8dee6',
                 'stroke-width': 1,
             })
         );
@@ -504,19 +1347,22 @@
             x: PAD_L - 6,
             y: VOL_B - 1,
             'text-anchor': 'end',
-            'font-size': 9.5,
+            'font-size': 9,
             fill: '#6b7280',
         });
-        volAxisLbl.textContent = 'Vol';
+        volAxisLbl.textContent = volObj.label.replace('Vol', 'V');
+        const volAxisTitle = svgEl('title');
+        volAxisTitle.textContent = `Trading volume (${volObj.label})`;
+        volAxisLbl.appendChild(volAxisTitle);
         svg.appendChild(volAxisLbl);
 
-        if (volByHour.size > 0) {
-            const maxHrVol = Math.max(1, ...Array.from(volByHour.values()));
-            const rawBarW = (3600000 / tSpan) * plotW;
-            const barW = Math.max(2.5, Math.min(18, rawBarW * 0.82));
-            for (const [bMs, amt] of Array.from(volByHour.entries()).sort((a, b) => a[0] - b[0])) {
-                const bx = Math.max(PAD_L, Math.min(W - PAD_R - barW, xFor(bMs)));
-                const bh = Math.max(1.5, (amt / maxHrVol) * volH);
+        if (volObj.bins.length > 0) {
+            const maxBinVol = Math.max(1, ...volObj.bins.map((b) => b.vol));
+            const rawW = (volObj.binMs / win.tSpan) * plotW;
+            const barW = Math.max(2, Math.min(20, rawW * 0.8));
+            for (const b of volObj.bins) {
+                const bx = Math.max(PAD_L, Math.min(W - PAD_R - barW, xFor(b.ts)));
+                const bh = Math.max(1.5, (b.vol / maxBinVol) * VOL_H);
                 const rect = svgEl('rect', {
                     x: bx.toFixed(1),
                     y: (VOL_B - bh).toFixed(1),
@@ -526,193 +1372,483 @@
                     fill: 'rgba(67, 56, 202, 0.42)',
                 });
                 const tip = svgEl('title');
-                tip.textContent = `${fmtAxisDate(bMs, 3600000)}: ${fmtManaPlain(amt)} traded`;
+                tip.textContent = `${fmtHoverDate(b.ts, win.tSpan)}: ${fmtManaPlain(b.vol)}`;
                 rect.appendChild(tip);
                 svg.appendChild(rect);
             }
-            const maxLbl = svgEl('text', {
+            const peakLbl = svgEl('text', {
                 x: PAD_L - 6,
-                y: VOL_T + 7,
+                y: VOL_T + 8,
                 'text-anchor': 'end',
                 'font-size': 9,
                 fill: '#6b7280',
             });
-            const peakText = maxHrVol >= 1000
-                ? `${(maxHrVol / 1000).toFixed(1)}k`
-                : String(Math.round(maxHrVol));
-            maxLbl.textContent = peakText;
-            const maxTip = svgEl('title');
-            maxTip.textContent = `Peak hourly volume: ${fmtManaPlain(maxHrVol)}`;
-            maxLbl.appendChild(maxTip);
-            svg.appendChild(maxLbl);
+            peakLbl.textContent = maxBinVol >= 1000
+                ? `${(maxBinVol / 1000).toFixed(1)}k`
+                : String(Math.round(maxBinVol));
+            svg.appendChild(peakLbl);
         }
 
-        // Dynamic hover layer for the selected market's Astra horizontal guide
-        const astraGuide = svgEl('line', {
-            id: 'overview-astra-guide',
-            x1: PAD_L,
-            x2: W - PAD_R,
-            y1: 0,
-            y2: 0,
-            stroke: '#d97706',
-            'stroke-width': 1.4,
-            'stroke-dasharray': '4 3',
-            visibility: 'hidden',
-        });
-        svg.appendChild(astraGuide);
+        const plotG = svgEl('g', { 'clip-path': `url(#${clipId})` });
+        svg.appendChild(plotG);
 
-        const maxVol = Math.max(1, ...liveItems.map((it) => Number(it.volume || 0)));
-        const linesGroup = svgEl('g', { class: 'overview-lines' });
-        const hitsGroup = svgEl('g', { class: 'overview-hits' });
+        const sampleN = Math.min(110, Math.max(44, Math.round(plotW / 6)));
+        const samples = computeCohortSeries(liveItems, win.tMin, win.tMax, sampleN, isDelta);
+        const lastSample = samples.length ? samples[samples.length - 1] : null;
+        const fullCohortIdx = samples.findIndex((s) => s.n === liveItems.length);
 
-        // Draw quiet markets first so high-volume markets sit cleanly on top
-        const ordered = liveItems.slice().sort((a, b) => Number(a.volume || 0) - Number(b.volume || 0));
+        const edgeEntries = [];
+        const lineMeta = [];
+        const trayItems = [];
+        const trayColors = [];
 
-        for (const it of ordered) {
-            const pts = it.sparkline;
-            const coords = pts.map(([ts, pct]) => [
-                xFor(ts),
-                yFor(isDelta ? pct - it.astraLatest : pct),
-            ]);
-            const pathParts = [];
-            for (let i = 0; i < coords.length; i++) {
-                const [x, y] = coords[i];
-                if (i === 0) {
-                    pathParts.push(`M${x.toFixed(1)},${y.toFixed(1)}`);
+        if (state.chartView === 'summary') {
+            if (samples.length >= 2) {
+                // 10-90 subtle outer ribbon
+                const p90 = samples.map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p90).toFixed(1)}`).join(' L');
+                const p10 = samples.slice().reverse().map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p10).toFixed(1)}`).join(' L');
+                plotG.appendChild(svgEl('path', { d: `M${p90} L${p10} Z`, fill: 'rgba(71, 85, 105, 0.06)' }));
+
+                // 25-75 interquartile ribbon (middle 50% of claims)
+                const p75 = samples.map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p75).toFixed(1)}`).join(' L');
+                const p25 = samples.slice().reverse().map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p25).toFixed(1)}`).join(' L');
+                plotG.appendChild(svgEl('path', { d: `M${p75} L${p25} Z`, fill: 'rgba(71, 85, 105, 0.14)' }));
+
+                // Median Astra dashed line in Price mode
+                if (!isDelta) {
+                    const aD = samples
+                        .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.astraMed).toFixed(1)}`)
+                        .join(' ');
+                    plotG.appendChild(
+                        svgEl('path', {
+                            d: aD,
+                            fill: 'none',
+                            stroke: '#b45309',
+                            'stroke-width': 1.6,
+                            'stroke-dasharray': '5 3',
+                            'stroke-opacity': 0.85,
+                        })
+                    );
+                }
+
+                // Cohort-ramp marker if membership grew inside this window
+                if (fullCohortIdx > 0 && fullCohortIdx < samples.length - 1) {
+                    const cx = xFor(samples[fullCohortIdx].ts);
+                    plotG.appendChild(
+                        svgEl('line', {
+                            x1: cx.toFixed(1),
+                            x2: cx.toFixed(1),
+                            y1: PLOT_T,
+                            y2: PLOT_B,
+                            stroke: '#cbd5e1',
+                            'stroke-width': 1,
+                            'stroke-dasharray': '2 3',
+                        })
+                    );
+                    if (!narrow && cx - PAD_L > 44 && (W - PAD_R - cx) > 60) {
+                        const cLbl = svgEl('text', {
+                            x: (cx + 4).toFixed(1),
+                            y: PLOT_T + 10,
+                            'font-size': 9,
+                            fill: '#64748b',
+                        });
+                        cLbl.textContent = `All ${liveItems.length} live`;
+                        plotG.appendChild(cLbl);
+                    }
+                    // Dashed ramp median before full cohort
+                    const rampD = samples
+                        .slice(0, fullCohortIdx + 1)
+                        .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.p50).toFixed(1)}`)
+                        .join(' ');
+                    plotG.appendChild(
+                        svgEl('path', {
+                            d: rampD,
+                            fill: 'none',
+                            stroke: '#111111',
+                            'stroke-width': 2.0,
+                            'stroke-dasharray': '4 3',
+                            'stroke-opacity': 0.52,
+                        })
+                    );
+                    // Solid median from full cohort onward
+                    const solidD = samples
+                        .slice(fullCohortIdx)
+                        .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.p50).toFixed(1)}`)
+                        .join(' ');
+                    plotG.appendChild(
+                        svgEl('path', {
+                            d: solidD,
+                            fill: 'none',
+                            stroke: '#111111',
+                            'stroke-width': 2.3,
+                            'stroke-opacity': 0.9,
+                        })
+                    );
                 } else {
-                    const prevY = coords[i - 1][1];
-                    pathParts.push(`L${x.toFixed(1)},${prevY.toFixed(1)}`);
-                    pathParts.push(`L${x.toFixed(1)},${y.toFixed(1)}`);
+                    const medD = samples
+                        .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.p50).toFixed(1)}`)
+                        .join(' ');
+                    plotG.appendChild(
+                        svgEl('path', {
+                            d: medD,
+                            fill: 'none',
+                            stroke: '#111111',
+                            'stroke-width': 2.3,
+                            'stroke-opacity': 0.9,
+                        })
+                    );
                 }
             }
-            const dStr = pathParts.join(' ');
-            const color = it.gap < -0.05 ? '#b91c1c' : it.gap > 0.05 ? '#0f766e' : '#64748b';
-            const volNorm = Math.sqrt(Math.max(0, Number(it.volume || 0)) / maxVol);
-            const baseWidth = (1.1 + volNorm * 1.2).toFixed(2);
-            const baseOpacity = (it.volume > 0 ? 0.34 + volNorm * 0.34 : 0.22).toFixed(2);
 
-            const g = svgEl('g', {
-                class: 'overview-series',
-                'data-id': it.id,
-                'data-astra-y': yFor(isDelta ? 0 : it.astraLatest).toFixed(1),
-                'data-base-opacity': baseOpacity,
-                'data-base-width': baseWidth,
+            // Spotlight lines (pinned claims OR top 5 period movers)
+            spotlight.items.forEach((it, idx) => {
+                const winPts = extractWindowSeries(it, win.tMin, win.tMax);
+                if (winPts.length < 2) return;
+                const coords = winPts.map(([ts, pct]) => [
+                    xFor(ts),
+                    yFor(isDelta ? pct - astraAt(it, ts) : pct),
+                ]);
+                const dVal = it[period.deltaKey];
+                let color;
+                let dash = '';
+                if (spotlight.mode === 'pinned') {
+                    color = COMPARE_PALETTE[idx % COMPARE_PALETTE.length];
+                    dash = COMPARE_DASHES[idx % COMPARE_DASHES.length];
+                } else {
+                    color = dVal !== null && dVal !== undefined
+                        ? (dVal >= DELTA_NEUTRAL ? '#0f766e' : dVal <= -DELTA_NEUTRAL ? '#b91c1c' : '#475569')
+                        : (it.gap <= -GAP_NEUTRAL ? '#b91c1c' : it.gap >= GAP_NEUTRAL ? '#0f766e' : '#475569');
+                }
+                plotG.appendChild(
+                    svgEl('path', {
+                        class: 'overview-line',
+                        'data-id': it.id,
+                        d: buildStepPath(coords),
+                        fill: 'none',
+                        stroke: color,
+                        'stroke-width': 1.85,
+                        'stroke-opacity': 0.88,
+                        'stroke-dasharray': dash,
+                        'stroke-linejoin': 'round',
+                    })
+                );
+                const [ex, ey] = coords[coords.length - 1];
+                plotG.appendChild(
+                    svgEl('circle', {
+                        cx: ex.toFixed(1),
+                        cy: ey.toFixed(1),
+                        r: 3.1,
+                        fill: color,
+                        stroke: '#ffffff',
+                        'stroke-width': 0.9,
+                    })
+                );
+                const badgeTxt = dVal !== null && dVal !== undefined
+                    ? `#${it.id} ${fmtSignedPct(dVal, 0)}`
+                    : `#${it.id} ${fmtSignedPct(it.gap, 0)}`;
+                edgeEntries.push({ id: it.id, y: ey, color, text: badgeTxt });
+                lineMeta.push({ it, color });
+                if (spotlight.mode === 'pinned') {
+                    trayItems.push(it);
+                    trayColors.push(color);
+                }
             });
-
-            g.appendChild(
-                svgEl('path', {
-                    class: 'overview-line',
-                    d: dStr,
-                    fill: 'none',
-                    stroke: color,
-                    'stroke-width': baseWidth,
-                    'stroke-opacity': baseOpacity,
-                    'stroke-linejoin': 'round',
-                })
-            );
-
-            // Amber diamond at launch time showing Astra's value on the price chart
-            if (!isDelta) {
-                const sx = coords[0][0];
-                const sy = yFor(it.astraLatest);
-                const ds = 2.4;
-                g.appendChild(
-                    svgEl('polygon', {
-                        class: 'overview-astra-mark',
-                        points: `${sx.toFixed(1)},${(sy - ds).toFixed(1)} ${(sx + ds).toFixed(1)},${sy.toFixed(1)} ${sx.toFixed(1)},${(sy + ds).toFixed(1)} ${(sx - ds).toFixed(1)},${sy.toFixed(1)}`,
-                        fill: '#d97706',
-                        'fill-opacity': 0.7,
+        } else if (state.chartView === 'selected') {
+            spotlight.items.forEach((it, idx) => {
+                const winPts = extractWindowSeries(it, win.tMin, win.tMax);
+                if (winPts.length < 2) return;
+                const color = COMPARE_PALETTE[idx % COMPARE_PALETTE.length];
+                const dash = COMPARE_DASHES[idx % COMPARE_DASHES.length];
+                const coords = winPts.map(([ts, pct]) => [
+                    xFor(ts),
+                    yFor(isDelta ? pct - astraAt(it, ts) : pct),
+                ]);
+                if (!isDelta) {
+                    const ay = yFor(it.astraLatest);
+                    plotG.appendChild(
+                        svgEl('line', {
+                            x1: PAD_L,
+                            x2: W - PAD_R,
+                            y1: ay.toFixed(1),
+                            y2: ay.toFixed(1),
+                            stroke: color,
+                            'stroke-width': 1,
+                            'stroke-dasharray': '3 3',
+                            'stroke-opacity': 0.35,
+                        })
+                    );
+                }
+                plotG.appendChild(
+                    svgEl('path', {
+                        class: 'overview-line',
+                        'data-id': it.id,
+                        d: buildStepPath(coords),
+                        fill: 'none',
+                        stroke: color,
+                        'stroke-width': 2.1,
+                        'stroke-opacity': 0.95,
+                        'stroke-dasharray': dash,
+                        'stroke-linejoin': 'round',
+                    })
+                );
+                const [ex, ey] = coords[coords.length - 1];
+                plotG.appendChild(
+                    svgEl('circle', {
+                        cx: ex.toFixed(1),
+                        cy: ey.toFixed(1),
+                        r: 3.4,
+                        fill: color,
+                        stroke: '#ffffff',
+                        'stroke-width': 1,
+                    })
+                );
+                edgeEntries.push({
+                    id: it.id,
+                    y: ey,
+                    color,
+                    text: `#${it.id} ${isDelta ? fmtSignedPct(it.gap, 0) : fmtPct(it.probability, 0)}`,
+                });
+                lineMeta.push({ it, color });
+                trayItems.push(it);
+                trayColors.push(color);
+            });
+        } else {
+            // 'all' lines view (fixed +/-2% neutral color threshold, clean low-alpha background + median)
+            const ordered = liveItems.slice().sort((a, b) => Number(a.volume || 0) - Number(b.volume || 0));
+            for (const it of ordered) {
+                const winPts = extractWindowSeries(it, win.tMin, win.tMax);
+                if (winPts.length < 2) continue;
+                const coords = winPts.map(([ts, pct]) => [
+                    xFor(ts),
+                    yFor(isDelta ? pct - astraAt(it, ts) : pct),
+                ]);
+                const color = it.gap <= -GAP_NEUTRAL ? '#b91c1c' : it.gap >= GAP_NEUTRAL ? '#0f766e' : '#64748b';
+                plotG.appendChild(
+                    svgEl('path', {
+                        class: 'overview-line',
+                        'data-id': it.id,
+                        d: buildStepPath(coords),
+                        fill: 'none',
+                        stroke: color,
+                        'stroke-width': 1.15,
+                        'stroke-opacity': 0.28,
+                        'stroke-linejoin': 'round',
+                    })
+                );
+                lineMeta.push({ it, color });
+            }
+            if (samples.length >= 2) {
+                const medD = samples
+                    .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.p50).toFixed(1)}`)
+                    .join(' ');
+                plotG.appendChild(
+                    svgEl('path', {
+                        d: medD,
+                        fill: 'none',
+                        stroke: '#111111',
+                        'stroke-width': 2.2,
+                        'stroke-opacity': 0.9,
                     })
                 );
             }
-
-            // Volume-sized endpoint dot at current time
-            const [endX, endY] = coords[coords.length - 1];
-            const dotR = (2.1 + volNorm * 3.4).toFixed(1);
-            g.appendChild(
-                svgEl('circle', {
-                    class: 'overview-end-dot',
-                    cx: endX.toFixed(1),
-                    cy: endY.toFixed(1),
-                    r: dotR,
-                    fill: color,
-                    'fill-opacity': Math.min(0.95, Number(baseOpacity) + 0.25).toFixed(2),
-                    stroke: '#ffffff',
-                    'stroke-width': 0.8,
-                })
-            );
-
-            linesGroup.appendChild(g);
-
-            // Wide invisible hit path for effortless hover & click
-            const hit = svgEl('path', {
-                class: 'overview-hit',
-                d: dStr,
-                fill: 'none',
-                stroke: 'transparent',
-                'stroke-width': 10,
-                'data-id': it.id,
-            });
-            hit.addEventListener('mouseenter', () => setHoveredMarket(it.id));
-            hit.addEventListener('mouseleave', () => setHoveredMarket(null));
-            hit.addEventListener('click', () => jumpToRow(it.id));
-            hitsGroup.appendChild(hit);
         }
 
-        svg.appendChild(linesGroup);
+        // Right-edge direct labels for spotlight / selected lines
+        if (showEdgeLabels && edgeEntries.length) {
+            const laidOut = layoutEdgeLabels(edgeEntries, PLOT_T + 8, PLOT_B - 4, 13);
+            for (const item of laidOut) {
+                const gLbl = svgEl('g', { class: 'overview-hit', 'data-id': item.id });
+                gLbl.appendChild(
+                    svgEl('line', {
+                        x1: (W - PAD_R + 2).toFixed(1),
+                        x2: (W - PAD_R + 8).toFixed(1),
+                        y1: item.y.toFixed(1),
+                        y2: item.ly.toFixed(1),
+                        stroke: item.color,
+                        'stroke-width': 0.9,
+                        'stroke-opacity': 0.5,
+                    })
+                );
+                const tEl = svgEl('text', {
+                    x: (W - PAD_R + 10).toFixed(1),
+                    y: (item.ly + 3.2).toFixed(1),
+                    'font-size': 9.8,
+                    'font-weight': 600,
+                    fill: item.color,
+                });
+                tEl.textContent = item.text;
+                gLbl.appendChild(tEl);
+                gLbl.addEventListener('mouseenter', () => setHoveredMarket(item.id));
+                gLbl.addEventListener('mouseleave', () => setHoveredMarket(null));
+                gLbl.addEventListener('click', () => jumpToRow(item.id));
+                svg.appendChild(gLbl);
+            }
+        }
 
-        // Bold series-average market curve (and average Astra curve in Price mode)
-        const sampleCount = 96;
-        const avgMktPts = [];
-        const avgAstraPts = [];
-        for (let i = 0; i <= sampleCount; i++) {
-            const ts = tMin + (tSpan * i) / sampleCount;
-            let sumM = 0;
-            let sumA = 0;
-            let cnt = 0;
-            for (const it of liveItems) {
-                const v = sampleStepAt(it.sparkline, ts);
-                if (v !== null) {
-                    sumM += isDelta ? v - it.astraLatest : v;
-                    sumA += it.astraLatest;
-                    cnt++;
+        // Interactive crosshair scrub layer
+        const crosshairLine = svgEl('line', {
+            x1: PAD_L,
+            x2: PAD_L,
+            y1: PLOT_T,
+            y2: VOL_B,
+            stroke: '#475569',
+            'stroke-width': 1,
+            'stroke-dasharray': '2 2',
+            visibility: 'hidden',
+            'pointer-events': 'none',
+        });
+        const crosshairDot = svgEl('circle', {
+            cx: PAD_L,
+            cy: PLOT_T,
+            r: 4,
+            fill: '#111111',
+            stroke: '#ffffff',
+            'stroke-width': 1.4,
+            visibility: 'hidden',
+            'pointer-events': 'none',
+        });
+        svg.appendChild(crosshairLine);
+        svg.appendChild(crosshairDot);
+
+        const defaultReadoutText = (() => {
+            if (state.chartView === 'selected') {
+                return state.pinned.size > 0
+                    ? `Comparing ${trayItems.length} pinned claim${trayItems.length === 1 ? '' : 's'} over ${state.range}.`
+                    : `Comparing top ${trayItems.length} recent movers over ${state.range} (no claims pinned yet).`;
+            }
+            if (!lastSample) return 'No active market history in this window.';
+            if (isDelta) {
+                return (
+                    `Median Market \u2212 Astra: ${fmtSignedPct(lastSample.p50, 1)} ` +
+                    `(middle 50%: ${fmtSignedPct(lastSample.p25, 1)} to ${fmtSignedPct(lastSample.p75, 1)}) \u00b7 ` +
+                    `${lastSample.n}/${liveItems.length} claims active`
+                );
+            }
+            return (
+                `Median market probability: ${fmtPct(lastSample.p50, 1)} ` +
+                `(middle 50%: ${fmtPct(lastSample.p25, 1)}\u2013${fmtPct(lastSample.p75, 1)}) vs. median Astra ${fmtPct(lastSample.astraMed, 0)}`
+            );
+        })();
+
+        if (readout) {
+            readout.dataset.defaultText = defaultReadoutText;
+            if (state.hoveredId === null) {
+                readout.classList.remove('has-hover');
+                readout.textContent = defaultReadoutText;
+            }
+        }
+
+        const scrubOverlay = svgEl('rect', {
+            x: PAD_L,
+            y: PLOT_T,
+            width: plotW,
+            height: VOL_B - PLOT_T,
+            fill: 'transparent',
+            style: 'cursor: crosshair;',
+        });
+
+        const handleScrub = (ev) => {
+            const rect = svg.getBoundingClientRect();
+            if (!rect.width) return;
+            const sx = ((ev.clientX - rect.left) / rect.width) * W;
+            const sy = ((ev.clientY - rect.top) / rect.height) * H;
+            const frac = Math.max(0, Math.min(1, (sx - PAD_L) / plotW));
+            const targetTs = win.tMin + frac * win.tSpan;
+
+            // Snap vertical crosshair
+            const cx = xFor(targetTs);
+            crosshairLine.setAttribute('x1', cx.toFixed(1));
+            crosshairLine.setAttribute('x2', cx.toFixed(1));
+            crosshairLine.setAttribute('visibility', 'visible');
+
+            // Check if pointer is close to a spotlight/selected line at targetTs
+            let bestMatch = null;
+            let bestDist = 18;
+            if (lineMeta.length && sy >= PLOT_T - 4 && sy <= PLOT_B + 4) {
+                for (const lm of lineMeta) {
+                    const v = sampleStepAt(lm.it.sparkline, targetTs);
+                    if (v === null) continue;
+                    const yVal = isDelta ? v - astraAt(lm.it, targetTs) : v;
+                    const dy = Math.abs(yFor(yVal) - sy);
+                    if (dy < bestDist) {
+                        bestDist = dy;
+                        bestMatch = { lm, v, yVal };
+                    }
                 }
             }
-            if (cnt > 0) {
-                avgMktPts.push([xFor(ts), yFor(sumM / cnt)]);
-                avgAstraPts.push([xFor(ts), yFor(sumA / cnt)]);
-            }
-        }
-        if (!isDelta && avgAstraPts.length >= 2) {
-            const dAstra = avgAstraPts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-            svg.appendChild(
-                svgEl('path', {
-                    d: dAstra,
-                    fill: 'none',
-                    stroke: '#b45309',
-                    'stroke-width': 2,
-                    'stroke-dasharray': '5 3',
-                    'stroke-opacity': 0.9,
-                    'pointer-events': 'none',
-                })
-            );
-        }
-        if (avgMktPts.length >= 2) {
-            const dMkt = avgMktPts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-            svg.appendChild(
-                svgEl('path', {
-                    d: dMkt,
-                    fill: 'none',
-                    stroke: '#111111',
-                    'stroke-width': 2.2,
-                    'stroke-opacity': 0.85,
-                    'pointer-events': 'none',
-                })
-            );
-        }
 
-        svg.appendChild(hitsGroup);
+            if (bestMatch) {
+                const { lm, v, yVal } = bestMatch;
+                const it = lm.it;
+                crosshairDot.setAttribute('cx', cx.toFixed(1));
+                crosshairDot.setAttribute('cy', yFor(yVal).toFixed(1));
+                crosshairDot.setAttribute('fill', lm.color);
+                crosshairDot.setAttribute('visibility', 'visible');
+                if (readout) {
+                    readout.classList.add('has-hover');
+                    const aVal = astraAt(it, targetTs);
+                    const gapAtT = v - aVal;
+                    readout.textContent =
+                        `${fmtHoverDate(targetTs, win.tSpan)} \u00b7 #${it.id} ${it.displayTitle || it.title} \u00b7 ` +
+                        `Market ${fmtPct(v, 1)} (vs. Astra ${Math.round(aVal)}%: ${fmtSignedPct(gapAtT, 1)})`;
+                }
+                return;
+            }
+
+            // Otherwise show nearest cohort summary sample + bin volume
+            if (samples.length) {
+                let nearest = samples[0];
+                let minDt = Math.abs(samples[0].ts - targetTs);
+                for (let i = 1; i < samples.length; i++) {
+                    const d = Math.abs(samples[i].ts - targetTs);
+                    if (d < minDt) {
+                        minDt = d;
+                        nearest = samples[i];
+                    }
+                }
+                crosshairDot.setAttribute('cx', xFor(nearest.ts).toFixed(1));
+                crosshairDot.setAttribute('cy', yFor(nearest.p50).toFixed(1));
+                crosshairDot.setAttribute('fill', '#111111');
+                crosshairDot.setAttribute('visibility', 'visible');
+
+                let binVol = 0;
+                const binKey = Math.floor(targetTs / volObj.binMs) * volObj.binMs;
+                for (const b of volObj.bins) {
+                    if (b.ts === binKey) {
+                        binVol = b.vol;
+                        break;
+                    }
+                }
+                if (readout) {
+                    readout.classList.add('has-hover');
+                    readout.textContent = '';
+                    const lead = isDelta
+                        ? `${fmtHoverDate(nearest.ts, win.tSpan)} \u00b7 Median ${fmtSignedPct(nearest.p50, 1)} (IQR ${fmtSignedPct(nearest.p25, 1)} to ${fmtSignedPct(nearest.p75, 1)}) \u00b7 ${nearest.n}/${liveItems.length} active`
+                        : `${fmtHoverDate(nearest.ts, win.tSpan)} \u00b7 Median ${fmtPct(nearest.p50, 1)} (IQR ${fmtPct(nearest.p25, 1)}\u2013${fmtPct(nearest.p75, 1)}) \u00b7 ${nearest.n}/${liveItems.length} active`;
+                    readout.appendChild(document.createTextNode(lead));
+                    if (binVol > 0) {
+                        readout.appendChild(document.createTextNode(' \u00b7 '));
+                        appendMana(readout, binVol);
+                        readout.appendChild(document.createTextNode(` ${volObj.label.toLowerCase()}`));
+                    }
+                }
+            }
+        };
+
+        scrubOverlay.addEventListener('pointermove', handleScrub);
+        scrubOverlay.addEventListener('pointerdown', handleScrub);
+        scrubOverlay.addEventListener('pointerleave', () => {
+            crosshairLine.setAttribute('visibility', 'hidden');
+            crosshairDot.setAttribute('visibility', 'hidden');
+            if (readout && state.hoveredId === null) {
+                readout.classList.remove('has-hover');
+                readout.textContent = readout.dataset.defaultText || '';
+            }
+        });
+        svg.appendChild(scrubOverlay);
+
         wrap.appendChild(svg);
+        renderSelectedTray(trayItems, trayColors, period);
         applyHoverHighlight();
     }
 
@@ -725,54 +1861,40 @@
     function applyHoverHighlight() {
         const id = state.hoveredId;
         const readout = document.getElementById('overview-readout');
-        const guide = document.getElementById('overview-astra-guide');
 
-        document.querySelectorAll('.overview-series').forEach((g) => {
-            const gid = Number(g.dataset.id);
-            const path = g.querySelector('.overview-line');
-            const dot = g.querySelector('.overview-end-dot');
-            const mark = g.querySelector('.overview-astra-mark');
+        document.querySelectorAll('#overview-chart-wrap .overview-line').forEach((path) => {
+            const pid = Number(path.dataset.id);
             if (id === null) {
-                path.setAttribute('stroke-opacity', g.dataset.baseOpacity);
-                path.setAttribute('stroke-width', g.dataset.baseWidth);
-                if (dot) dot.setAttribute('fill-opacity', Math.min(0.95, Number(g.dataset.baseOpacity) + 0.25).toFixed(2));
-                if (mark) mark.setAttribute('fill-opacity', '0.7');
-            } else if (gid === id) {
-                path.setAttribute('stroke-opacity', '1');
-                path.setAttribute('stroke-width', '2.7');
-                if (dot) dot.setAttribute('fill-opacity', '1');
-                if (mark) mark.setAttribute('fill-opacity', '1');
-                g.parentNode.appendChild(g);
-                if (guide && state.chartMode === 'price') {
-                    guide.setAttribute('y1', g.dataset.astraY);
-                    guide.setAttribute('y2', g.dataset.astraY);
-                    guide.setAttribute('visibility', 'visible');
-                }
+                path.style.opacity = '';
+                path.style.strokeWidth = '';
+            } else if (pid === id) {
+                path.style.opacity = '1';
+                path.style.strokeWidth = '2.9';
             } else {
-                path.setAttribute('stroke-opacity', '0.11');
-                path.setAttribute('stroke-width', '1');
-                if (dot) dot.setAttribute('fill-opacity', '0.12');
-                if (mark) mark.setAttribute('fill-opacity', '0.12');
+                path.style.opacity = '0.16';
             }
         });
-
-        if (guide && (id === null || state.chartMode !== 'price')) {
-            guide.setAttribute('visibility', 'hidden');
-        }
 
         document.querySelectorAll('#markets-tbody tr[data-id]').forEach((tr) => {
             tr.classList.toggle('row-highlight', id !== null && Number(tr.dataset.id) === id);
         });
+        document.querySelectorAll('.mover-item[data-id]').forEach((li) => {
+            li.classList.toggle('mover-hover', id !== null && Number(li.dataset.id) === id);
+        });
 
+        if (!readout) return;
         if (id !== null && state.data) {
             const it = state.data.items.find((x) => x.id === id);
             if (it) {
-                const label = it.displayTitle || it.title;
+                const period = getPeriodSpec();
+                const dVal = it[period.deltaKey];
                 readout.classList.add('has-hover');
                 readout.textContent = '';
                 readout.appendChild(
                     document.createTextNode(
-                        `#${it.id} ${label} \u00b7 Astra ${Math.round(it.astraLatest)}% \u2192 Market ${fmtPct(it.probability, 1)} (${fmtGap(it.gap)}) \u00b7 `
+                        `#${it.id} ${it.displayTitle || it.title} \u00b7 Astra ${Math.round(it.astraLatest)}% \u2192 Market ${fmtPct(it.probability, 1)} (${fmtSignedPct(it.gap, 1)})` +
+                        (dVal !== null && dVal !== undefined ? ` \u00b7 ${period.deltaLabel} ${fmtSignedPct(dVal, 1)}` : '') +
+                        ' \u00b7 '
                     )
                 );
                 appendMana(readout, it.volume);
@@ -781,7 +1903,7 @@
             }
         }
         readout.classList.remove('has-hover');
-        readout.textContent = 'Each line tracks a live market (thicker = higher volume). Dashed amber: avg Astra; dark line: avg market.';
+        if (readout.dataset.defaultText) readout.textContent = readout.dataset.defaultText;
     }
 
     function jumpToRow(id) {
@@ -792,9 +1914,196 @@
         }
     }
 
-    function compareField(a, b, field, dir) {
-        const av = a[field];
-        const bv = b[field];
+    function togglePin(id) {
+        if (state.pinned.has(id)) {
+            state.pinned.delete(id);
+            if (state.pinned.size === 0) state.pinnedOnly = false;
+        } else {
+            state.pinned.add(id);
+        }
+        savePinsLocal();
+        renderAll();
+    }
+
+    // Tracking side rail: Biggest moves | Categories
+    function renderRail(visibleAll) {
+        const body = document.getElementById('rail-body');
+        const meta = document.getElementById('rail-meta');
+        const moversTab = document.getElementById('rail-movers-tab');
+        if (!body) return;
+
+        const liveVis = visibleAll.filter((it) => it.live);
+        const period = getPeriodSpec(liveVis);
+        if (moversTab) moversTab.textContent = `Biggest moves (${period.deltaLabel})`;
+
+        document.querySelectorAll('.pill[data-rail-tab]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.railTab === state.railTab);
+        });
+
+        body.textContent = '';
+
+        if (state.railTab === 'categories') {
+            const allLive = state.data.items.filter((it) => it.live);
+            const bySec = new Map();
+            for (const it of allLive) {
+                let e = bySec.get(it.section);
+                if (!e) {
+                    e = { sec: it.section, n: 0, sumG: 0, sumD: 0, nD: 0, vol: 0 };
+                    bySec.set(it.section, e);
+                }
+                e.n++;
+                e.sumG += Number(it.gap || 0);
+                if (it[period.deltaKey] !== null && it[period.deltaKey] !== undefined) {
+                    e.sumD += Number(it[period.deltaKey]);
+                    e.nD++;
+                }
+                e.vol += Number(it[period.volKey] || 0);
+            }
+            const rows = Array.from(bySec.values()).sort((a, b) => a.sumG / a.n - b.sumG / b.n);
+            if (meta) meta.textContent = `${rows.length} categories`;
+
+            const table = document.createElement('table');
+            table.className = 'rail-cat-table';
+            table.setAttribute('aria-label', 'Category summary filter');
+            const thead = document.createElement('thead');
+            const htr = document.createElement('tr');
+            for (const [txt, cls] of [['Category', ''], ['N', 'num'], ['Gap', 'num'], [`${period.deltaLabel} \u0394`, 'num']]) {
+                const th = document.createElement('th');
+                if (cls) th.className = cls;
+                th.textContent = txt;
+                htr.appendChild(th);
+            }
+            thead.appendChild(htr);
+            table.appendChild(thead);
+
+            const tbody = document.createElement('tbody');
+            for (const r of rows) {
+                const avgG = r.sumG / r.n;
+                const avgD = r.nD ? r.sumD / r.nD : null;
+                const tr = document.createElement('tr');
+                if (state.sections.has(r.sec)) tr.className = 'row-selected';
+                tr.title = state.sections.has(r.sec) ? `Remove ${r.sec} filter` : `Filter by ${r.sec}`;
+                tr.addEventListener('click', () => toggleSection(r.sec));
+
+                const tdS = document.createElement('td');
+                tdS.textContent = r.sec;
+                tr.appendChild(tdS);
+
+                const tdN = document.createElement('td');
+                tdN.className = 'num cell-muted';
+                tdN.textContent = String(r.n);
+                tr.appendChild(tdN);
+
+                const tdG = document.createElement('td');
+                tdG.className = 'num ' + (avgG <= -GAP_NEUTRAL ? 'gap-neg' : avgG >= GAP_NEUTRAL ? 'gap-pos' : 'gap-zero');
+                tdG.textContent = fmtSignedPct(avgG, 1);
+                tr.appendChild(tdG);
+
+                const tdD = document.createElement('td');
+                tdD.className = 'num ' + (
+                    avgD === null ? 'cell-muted' : avgD <= -DELTA_NEUTRAL ? 'gap-neg' : avgD >= DELTA_NEUTRAL ? 'gap-pos' : 'gap-zero'
+                );
+                tdD.textContent = avgD === null ? '\u2014' : fmtSignedPct(avgD, 1);
+                tr.appendChild(tdD);
+
+                tbody.appendChild(tr);
+            }
+            table.appendChild(tbody);
+            body.appendChild(table);
+            return;
+        }
+
+        // Biggest movers list
+        const withDelta = liveVis.filter((it) => it[period.deltaKey] !== null && it[period.deltaKey] !== undefined);
+        const movers = withDelta
+            .filter((it) => Math.abs(it[period.deltaKey]) >= DELTA_NEUTRAL)
+            .sort((a, b) => Math.abs(b[period.deltaKey]) - Math.abs(a[period.deltaKey]) || Number(b[period.volKey] || 0) - Number(a[period.volKey] || 0))
+            .slice(0, 6);
+
+        if (meta) {
+            meta.textContent = `${withDelta.length}/${liveVis.length} w/ ${period.deltaLabel} base`;
+            if (period.baselineNote) meta.title = period.baselineNote;
+        }
+
+        if (!movers.length) {
+            const empty = document.createElement('div');
+            empty.className = 'rail-empty';
+            empty.textContent = withDelta.length === 0
+                ? `No markets have a full ${period.deltaLabel} baseline yet.`
+                : `No claims moved \u2265${DELTA_NEUTRAL}% in the last ${period.deltaLabel}.`;
+            body.appendChild(empty);
+            return;
+        }
+
+        const ul = document.createElement('ul');
+        ul.className = 'mover-list';
+        for (const it of movers) {
+            const dVal = Number(it[period.deltaKey]);
+            const li = document.createElement('li');
+            li.className = 'mover-item';
+            li.dataset.id = String(it.id);
+            li.addEventListener('mouseenter', () => setHoveredMarket(it.id));
+            li.addEventListener('mouseleave', () => setHoveredMarket(null));
+
+            const pinBtn = document.createElement('button');
+            pinBtn.type = 'button';
+            const isPinned = state.pinned.has(it.id);
+            pinBtn.className = 'pin-btn' + (isPinned ? ' is-pinned' : '');
+            pinBtn.textContent = isPinned ? '\u2605' : '\u2606';
+            pinBtn.title = isPinned ? `Unpin #${it.id}` : `Pin #${it.id} to chart`;
+            pinBtn.setAttribute('aria-label', pinBtn.title);
+            pinBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                togglePin(it.id);
+            });
+            li.appendChild(pinBtn);
+
+            const main = document.createElement('div');
+            main.className = 'mover-main';
+            const idSpan = document.createElement('span');
+            idSpan.className = 'mover-id';
+            idSpan.textContent = `#${it.id}`;
+            main.appendChild(idSpan);
+            const a = document.createElement('a');
+            a.href = it.url;
+            a.target = '_blank';
+            a.rel = 'noopener';
+            a.textContent = it.displayTitle || it.title;
+            main.appendChild(a);
+            li.appendChild(main);
+
+            const nums = document.createElement('div');
+            nums.className = 'mover-nums';
+            const del = document.createElement('span');
+            del.className = 'mover-delta ' + (dVal > 0 ? 'gap-pos' : 'gap-neg');
+            del.textContent = (dVal > 0 ? '\u25b2 ' : '\u25bc ') + Math.abs(dVal).toFixed(1) + '%';
+            const now = document.createElement('span');
+            now.className = 'mover-now';
+            now.textContent = `now ${fmtPct(it.probability, 1)}`;
+            nums.appendChild(del);
+            nums.appendChild(now);
+            li.appendChild(nums);
+
+            ul.appendChild(li);
+        }
+        body.appendChild(ul);
+    }
+
+    // Sorting & filtering
+    function getSortValue(item, field, period) {
+        if (field === 'periodChangeAbs') {
+            const v = item[period.deltaKey];
+            return v === null || v === undefined ? null : Math.abs(Number(v));
+        }
+        if (field === 'periodVolume') {
+            return item[period.volKey];
+        }
+        return item[field];
+    }
+
+    function compareField(a, b, field, dir, period) {
+        const av = getSortValue(a, field, period);
+        const bv = getSortValue(b, field, period);
         const aMissing = av === null || av === undefined;
         const bMissing = bv === null || bv === undefined;
         if (aMissing && bMissing) return 0;
@@ -810,13 +2119,17 @@
         return dir === 'asc' ? cmp : -cmp;
     }
 
-    function sortItems(items) {
+    function sortItems(items, period) {
         return items.slice().sort((a, b) => {
-            if (a.live !== b.live && state.sorts[0] && state.sorts[0].field !== 'id' && state.sorts[0].field !== 'astraLatest' && state.sorts[0].field !== 'section' && state.sorts[0].field !== 'title') {
+            if (
+                a.live !== b.live &&
+                state.sorts[0] &&
+                !['id', 'astraLatest', 'section', 'title'].includes(state.sorts[0].field)
+            ) {
                 return a.live ? -1 : 1;
             }
             for (const spec of state.sorts) {
-                const cmp = compareField(a, b, spec.field, spec.dir);
+                const cmp = compareField(a, b, spec.field, spec.dir, period);
                 if (cmp !== 0) return cmp;
             }
             return a.id - b.id;
@@ -828,10 +2141,18 @@
         const q = state.query.trim().toLowerCase();
         return state.data.items.filter((item) => {
             if (!state.showUnlaunched && !item.live) return false;
+            if (state.statusFilter === 'open' && item.isResolved) return false;
+            if (state.statusFilter === 'resolved' && !item.isResolved) return false;
+            if (state.pinnedOnly && !state.pinned.has(item.id)) return false;
             if (state.sections.size > 0 && !state.sections.has(item.section)) return false;
             if (q) {
                 const hay = (
-                    (item.displayTitle || item.title) + ' ' + item.title + ' ' + item.verbatim + ' ' + item.section + ' ' + (item.tags || []).join(' ')
+                    `#${item.id} ` +
+                    (item.displayTitle || item.title) + ' ' +
+                    item.title + ' ' +
+                    item.verbatim + ' ' +
+                    item.section + ' ' +
+                    (item.tags || []).join(' ')
                 ).toLowerCase();
                 if (!hay.includes(q)) return false;
             }
@@ -841,25 +2162,29 @@
 
     function toggleSection(sec) {
         if (!sec) return;
-        if (state.sections.has(sec)) {
-            state.sections.delete(sec);
-        } else {
-            state.sections.add(sec);
-        }
+        if (state.sections.has(sec)) state.sections.delete(sec);
+        else state.sections.add(sec);
         renderAll();
     }
 
     function renderActiveFilters() {
         const bar = document.getElementById('active-filters');
+        if (!bar) return;
         bar.textContent = '';
-        if (state.sections.size === 0) {
+
+        const hasCats = state.sections.size > 0;
+        const hasQ = state.query.trim().length > 0;
+        const hasStatus = state.statusFilter !== 'all';
+        const hasPinOnly = state.pinnedOnly && state.pinned.size > 0;
+
+        if (!hasCats && !hasQ && !hasStatus && !hasPinOnly) {
             bar.hidden = true;
             return;
         }
         bar.hidden = false;
         const lbl = document.createElement('span');
         lbl.className = 'filter-chip-label';
-        lbl.textContent = 'Category:';
+        lbl.textContent = 'Active:';
         bar.appendChild(lbl);
 
         for (const sec of Array.from(state.sections).sort((a, b) => a.localeCompare(b))) {
@@ -877,89 +2202,240 @@
             bar.appendChild(btn);
         }
 
-        if (state.sections.size > 1) {
-            const clr = document.createElement('button');
-            clr.type = 'button';
-            clr.className = 'filter-clear-btn';
-            clr.textContent = 'Clear all';
-            clr.addEventListener('click', () => {
-                state.sections.clear();
+        if (hasStatus) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'filter-chip';
+            btn.appendChild(document.createTextNode(`Status: ${state.statusFilter}`));
+            const x = document.createElement('span');
+            x.className = 'filter-chip-x';
+            x.textContent = '\u00d7';
+            btn.appendChild(x);
+            btn.addEventListener('click', () => {
+                state.statusFilter = 'all';
                 renderAll();
             });
-            bar.appendChild(clr);
+            bar.appendChild(btn);
         }
+
+        if (hasPinOnly) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'filter-chip';
+            btn.appendChild(document.createTextNode(`Pinned only (${state.pinned.size})`));
+            const x = document.createElement('span');
+            x.className = 'filter-chip-x';
+            x.textContent = '\u00d7';
+            btn.appendChild(x);
+            btn.addEventListener('click', () => {
+                state.pinnedOnly = false;
+                renderAll();
+            });
+            bar.appendChild(btn);
+        }
+
+        if (hasQ) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'filter-chip';
+            btn.appendChild(document.createTextNode(`"${state.query.trim()}"`));
+            const x = document.createElement('span');
+            x.className = 'filter-chip-x';
+            x.textContent = '\u00d7';
+            btn.appendChild(x);
+            btn.addEventListener('click', () => {
+                state.query = '';
+                const input = document.getElementById('text-filter');
+                if (input) input.value = '';
+                renderAll();
+            });
+            bar.appendChild(btn);
+        }
+
+        const clr = document.createElement('button');
+        clr.type = 'button';
+        clr.className = 'filter-clear-btn';
+        clr.textContent = 'Reset all';
+        clr.addEventListener('click', () => {
+            state.sections.clear();
+            state.query = '';
+            state.statusFilter = 'all';
+            state.pinnedOnly = false;
+            const input = document.getElementById('text-filter');
+            if (input) input.value = '';
+            renderAll();
+        });
+        bar.appendChild(clr);
+    }
+
+    function updateFreshnessDisplay() {
+        const el = document.getElementById('stat-updated');
+        if (!el || !state.data) return;
+        const age = fmtRelativeAge(state.data.generatedAtMs, Date.now());
+        el.textContent = `${fmtTimestamp(state.data.generatedAt)} (${age} ago)`;
     }
 
     function renderSummary(visible) {
         const s = state.data.summary;
-        const filtered = state.sections.size > 0 || state.query.trim().length > 0;
         const liveVis = visible.filter((it) => it.live);
+        const openVis = liveVis.filter((it) => !it.isResolved);
+        const resolvedVis = liveVis.filter((it) => it.isResolved);
+        const filtered = state.sections.size > 0 || state.query.trim().length > 0 || state.statusFilter !== 'all' || state.pinnedOnly;
+        const period = getPeriodSpec(liveVis);
+        const nowMs = state.data.generatedAtMs || Date.now();
 
+        // Card 1: Claims status & recent trading breadth
+        const traded24h = liveVis.filter((it) => it.lastBetTime && it.lastBetTime >= nowMs - DAY_MS).length;
+        const claimsEl = document.getElementById('stat-claims');
+        const claimsSubEl = document.getElementById('stat-claims-sub');
+        if (claimsEl) {
+            claimsEl.textContent = filtered
+                ? `${liveVis.length} of ${s.liveCount}`
+                : `${openVis.length} open`;
+        }
+        if (claimsSubEl) {
+            claimsSubEl.textContent = `${resolvedVis.length} resolved \u00b7 ${traded24h} traded in 24h`;
+        }
+
+        // Card 2: Market - Astra (average + median, open markets)
+        const openGaps = openVis.map((it) => Number(it.gap || 0)).sort((a, b) => a - b);
+        const avgGap = openGaps.length ? openGaps.reduce((a, b) => a + b, 0) / openGaps.length : null;
+        const medGap = percentile(openGaps, 0.5);
+        const belowCnt = openGaps.filter((g) => g <= -GAP_NEUTRAL).length;
+        const aboveCnt = openGaps.filter((g) => g >= GAP_NEUTRAL).length;
+
+        const gapEl = document.getElementById('stat-gap');
+        const gapSubEl = document.getElementById('stat-gap-sub');
+        if (gapEl) {
+            gapEl.textContent = avgGap === null ? '\u2014' : `${fmtSignedPct(avgGap, 1)} avg`;
+            gapEl.className = 'kpi-value ' + (
+                avgGap !== null && avgGap <= -GAP_NEUTRAL ? 'gap-neg' : avgGap !== null && avgGap >= GAP_NEUTRAL ? 'gap-pos' : ''
+            );
+            gapEl.title = avgGap === null
+                ? 'No open claims in filter'
+                : `Mean (Market \u2212 Astra) = ${fmtSignedPct(avgGap, 1)}; median = ${fmtSignedPct(medGap, 1)} across ${openVis.length} open claims.`;
+        }
+        if (gapSubEl) {
+            gapSubEl.textContent = medGap === null
+                ? 'No open claims'
+                : `Median ${fmtSignedPct(medGap, 1)} \u00b7 ${belowCnt} below, ${aboveCnt} above`;
+        }
+
+        // Card 3: Period volume & significant movers
+        const periodVol = liveVis.reduce((acc, it) => acc + Number(it[period.volKey] || 0), 0);
+        const totalVol = liveVis.reduce((acc, it) => acc + Number(it.volume || 0), 0);
+        const moved5 = openVis.filter(
+            (it) => it[period.deltaKey] !== null && it[period.deltaKey] !== undefined && Math.abs(it[period.deltaKey]) >= 5.0
+        ).length;
+
+        const volLbl = document.getElementById('label-volume');
+        const volEl = document.getElementById('stat-volume');
+        const volSubEl = document.getElementById('stat-volume-sub');
+        if (volLbl) volLbl.textContent = period.kpiVolLabel;
+        if (volEl) {
+            volEl.textContent = '';
+            appendMana(volEl, periodVol);
+        }
+        if (volSubEl) {
+            volSubEl.textContent = '';
+            const vol24 = liveVis.reduce((acc, it) => acc + Number(it.vol24h || 0), 0);
+            if (state.range === 'all' || (state.range !== '24h' && Math.abs(periodVol - totalVol) < 1)) {
+                appendMana(volSubEl, vol24);
+                volSubEl.appendChild(document.createTextNode(` in 24h \u00b7 ${moved5} moved \u22655%`));
+            } else {
+                volSubEl.appendChild(document.createTextNode(`${moved5} moved \u22655% (${period.deltaLabel}) \u00b7 `));
+                appendMana(volSubEl, totalVol);
+                volSubEl.appendChild(document.createTextNode(' total'));
+            }
+        }
+
+        // Card 4: Unique traders & open positions (with all-time + liquidity context)
         let uniqueCount;
-        let totalVol;
-        let totalLiq;
-        let avgGap;
+        let openPos;
         let sumEntries = 0;
-
+        let totalLiq = 0;
         if (!filtered && typeof s.uniqueTraders === 'number') {
             uniqueCount = s.uniqueTraders;
+            openPos = typeof s.openPositions === 'number' ? s.openPositions : s.sumTraders;
             sumEntries = s.sumTraders;
-            totalVol = s.totalVolume;
             totalLiq = s.totalLiquidity;
-            avgGap = s.avgGap;
         } else {
             const uniq = new Set();
-            let vSum = 0;
-            let lSum = 0;
-            let gSum = 0;
+            let oPos = 0;
             for (const it of liveVis) {
                 for (const idx of it.traderIdx || []) uniq.add(idx);
                 sumEntries += Number(it.traders || 0);
-                vSum += Number(it.volume || 0);
-                lSum += Number(it.liquidity || 0);
-                gSum += Number(it.gap || 0);
+                oPos += Number(it.openTraders || 0);
+                totalLiq += Number(it.liquidity || 0);
             }
             uniqueCount = uniq.size;
-            totalVol = vSum;
-            totalLiq = lSum;
-            avgGap = liveVis.length ? gSum / liveVis.length : null;
+            openPos = oPos;
         }
 
         const tradersEl = document.getElementById('stat-traders');
-        tradersEl.textContent = Number(uniqueCount).toLocaleString('en-US');
-        tradersEl.title = `${uniqueCount} distinct Manifold accounts across these markets`;
-
         const posEl = document.getElementById('stat-positions');
-        posEl.textContent = Number(sumEntries).toLocaleString('en-US');
-        posEl.title = uniqueCount > 0
-            ? `${sumEntries} trader positions across markets (avg ${(sumEntries / uniqueCount).toFixed(1)} markets per trader)`
-            : '0 trader positions';
+        const tradersSubEl = document.getElementById('stat-traders-sub');
+        if (tradersEl) {
+            tradersEl.textContent = Number(uniqueCount).toLocaleString('en-US');
+            tradersEl.title = `${uniqueCount} distinct Manifold accounts across these markets`;
+        }
+        if (posEl) {
+            posEl.textContent = Number(openPos).toLocaleString('en-US');
+            posEl.title = `${openPos} currently open trader-market positions (${sumEntries} all-time participations including exited positions)`;
+        }
+        if (tradersSubEl) {
+            tradersSubEl.textContent = '';
+            tradersSubEl.appendChild(document.createTextNode(`${sumEntries} all-time \u00b7 `));
+            appendMana(tradersSubEl, totalLiq);
+            tradersSubEl.appendChild(document.createTextNode(' liq'));
+        }
 
-        const volEl = document.getElementById('stat-volume');
-        volEl.textContent = '';
-        appendMana(volEl, totalVol);
+        updateFreshnessDisplay();
 
-        const gapEl = document.getElementById('stat-gap');
-        gapEl.textContent = fmtGapSense(avgGap);
-        gapEl.className = 'stat-value ' + (avgGap !== null && avgGap < -0.05 ? 'gap-neg' : avgGap !== null && avgGap > 0.05 ? 'gap-pos' : '');
-        gapEl.title = avgGap === null
-            ? 'No live markets in filter'
-            : `Average (Market \u2212 Astra) = ${fmtGap(avgGap)}. Negative means Manifold traders rate these claims less likely than Astra did.`;
-
-        const liqEl = document.getElementById('stat-liquidity');
-        liqEl.textContent = '';
-        appendMana(liqEl, totalLiq);
-
-        document.getElementById('stat-updated').textContent = fmtTimestamp(state.data.generatedAt);
-
+        // Hide dead controls when not applicable
         const unlaunched = s.totalCount - s.liveCount;
-        document.getElementById('unlaunched-label').textContent = `Show not yet live (${unlaunched})`;
-        document.getElementById('coverage-note').textContent =
-            `${s.liveCount} of ${s.totalCount} predictions are live (${s.tradedCount} traded; ${s.uniqueTraders} unique traders across ${s.sumTraders} positions).`;
+        const unWrap = document.getElementById('unlaunched-wrap');
+        if (unWrap) {
+            unWrap.hidden = unlaunched <= 0;
+            const uLbl = document.getElementById('unlaunched-label');
+            if (uLbl) uLbl.textContent = `Not yet live (${unlaunched})`;
+        }
+        const statusGrp = document.getElementById('status-group');
+        if (statusGrp) {
+            statusGrp.hidden = (s.resolvedCount || 0) === 0 && (s.closedCount || 0) === 0;
+        }
+
+        const pinOnlyBtn = document.getElementById('pinned-only-btn');
+        if (pinOnlyBtn) {
+            pinOnlyBtn.hidden = state.pinned.size === 0;
+            pinOnlyBtn.classList.toggle('active', state.pinnedOnly);
+            pinOnlyBtn.textContent = `Pinned only (${state.pinned.size})`;
+        }
+
+        const selBtn = document.getElementById('view-selected-btn');
+        if (selBtn) {
+            selBtn.textContent = state.pinned.size > 0 ? `Selected (${state.pinned.size})` : 'Selected';
+        }
+
+        const scopeCount = document.getElementById('scope-count');
+        if (scopeCount) {
+            scopeCount.textContent = `${visible.length} of ${s.liveCount} claims`;
+        }
+        const tableScope = document.getElementById('table-scope');
+        if (tableScope) {
+            tableScope.textContent = `${visible.length} of ${s.liveCount}` + (state.pinned.size ? ` \u00b7 ${state.pinned.size} pinned` : '');
+        }
+        const covNote = document.getElementById('coverage-note');
+        if (covNote) {
+            covNote.textContent =
+                `${s.openCount ?? s.liveCount} open, ${s.resolvedCount ?? 0} resolved \u00b7 ` +
+                `${s.uniqueTraders} unique traders (${s.openPositions ?? s.sumTraders} open positions, ${s.sumTraders} all-time).`;
+        }
     }
 
     function populateSectionPicker() {
         const select = document.getElementById('section-picker');
+        if (!select) return;
         const counts = new Map();
         for (const item of state.data.items) {
             if (!state.showUnlaunched && !item.live) continue;
@@ -981,30 +2457,61 @@
         select.value = '';
     }
 
-    function renderSortHeaders() {
-        document.querySelectorAll('.pill[data-preset]').forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.preset === state.activePreset);
+    function renderControlStates(period) {
+        document.querySelectorAll('.pill[data-range]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.range === state.range);
+        });
+        document.querySelectorAll('.pill[data-status]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.status === state.statusFilter);
+        });
+        document.querySelectorAll('.pill[data-chart-view]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.chartView === state.chartView);
         });
         document.querySelectorAll('.pill[data-chart-mode]').forEach((btn) => {
             btn.classList.toggle('active', btn.dataset.chartMode === state.chartMode);
         });
+        document.querySelectorAll('.pill[data-preset]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.preset === state.activePreset);
+        });
+        document.querySelectorAll('.pill[data-mobile-cols]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.mobileCols === state.mobileCols);
+        });
+        const mobSort = document.getElementById('mobile-sort');
+        if (mobSort && state.activePreset && PRESETS[state.activePreset]) {
+            mobSort.value = state.activePreset;
+        }
+        const table = document.getElementById('markets-table');
+        if (table) {
+            table.classList.toggle('mobile-compact', state.mobileCols === 'compact');
+        }
 
+        // Dynamic period labels on table headers
+        const thChg = document.getElementById('th-change');
+        if (thChg) {
+            thChg.firstChild.textContent = `${period.deltaLabel} \u0394`;
+            thChg.title = period.baselineNote || `Signed probability change over last ${period.deltaLabel}`;
+        }
+        const thSpark = document.getElementById('th-spark');
+        if (thSpark) {
+            thSpark.textContent = `Market history (${state.range})`;
+        }
+        const thVol = document.getElementById('th-volume');
+        if (thVol) {
+            thVol.firstChild.textContent = period.volLabel;
+        }
+
+        // Primary-only sort arrow (no cryptic secondary "2v" badge)
+        const primary = state.sorts[0];
         document.querySelectorAll('th.sortable').forEach((th) => {
             const field = th.dataset.sort;
             const existingBadge = th.querySelector('.sort-badge');
             if (existingBadge) existingBadge.remove();
-
-            const idx = state.sorts.findIndex(
-                (s) => s.field === field || (field === 'absGap' && s.field === 'gap')
-            );
-            th.classList.toggle('sort-active', idx === 0);
-            if (idx !== -1 && idx < 2) {
-                const spec = state.sorts[idx];
+            const isPrimary = primary && primary.field === field;
+            th.classList.toggle('sort-active', Boolean(isPrimary));
+            if (isPrimary) {
                 const badge = document.createElement('span');
                 badge.className = 'sort-badge';
-                const arrow = spec.dir === 'asc' ? '\u25b2' : '\u25bc';
-                const prefix = idx > 0 ? String(idx + 1) : '';
-                badge.textContent = prefix + arrow;
+                badge.textContent = primary.dir === 'asc' ? '\u25b2' : '\u25bc';
                 th.appendChild(badge);
             }
         });
@@ -1012,13 +2519,19 @@
 
     function renderTable(visibleRaw) {
         const tbody = document.getElementById('markets-tbody');
-        const visible = sortItems(visibleRaw);
+        if (!tbody) return;
+        const liveVis = visibleRaw.filter((it) => it.live);
+        const period = getPeriodSpec(liveVis);
+        const win = getChartWindow(liveVis.length ? liveVis : state.data.items.filter((i) => i.live));
+        const visible = sortItems(visibleRaw, period);
+        const nowMs = state.data.generatedAtMs || Date.now();
+
         tbody.textContent = '';
 
         if (!visible.length) {
             const tr = document.createElement('tr');
             const td = document.createElement('td');
-            td.colSpan = 10;
+            td.colSpan = 12;
             td.className = 'empty-row';
             td.textContent = 'No predictions match the current filter.';
             tr.appendChild(td);
@@ -1026,36 +2539,59 @@
             return;
         }
 
-        const maxVol = Math.max(1, ...visible.map((it) => Number(it.volume || 0)));
+        const maxVol = Math.max(1, ...visible.map((it) => Number(it[period.volKey] || 0)));
 
         for (const item of visible) {
             const tr = document.createElement('tr');
             tr.dataset.id = String(item.id);
-            if (!item.live) tr.className = 'row-unlaunched';
+            const isPinned = state.pinned.has(item.id);
+            if (!item.live) tr.classList.add('row-unlaunched');
+            if (isPinned) tr.classList.add('row-pinned');
             if (item.live) {
                 tr.addEventListener('mouseenter', () => setHoveredMarket(item.id));
                 tr.addEventListener('mouseleave', () => setHoveredMarket(null));
             }
             const label = item.displayTitle || item.title;
 
+            // Pin button
+            const tdPin = document.createElement('td');
+            tdPin.className = 'center col-cell-pin';
+            if (item.live) {
+                const pinBtn = document.createElement('button');
+                pinBtn.type = 'button';
+                pinBtn.className = 'pin-btn' + (isPinned ? ' is-pinned' : '');
+                pinBtn.textContent = isPinned ? '\u2605' : '\u2606';
+                pinBtn.title = isPinned ? `Unpin #${item.id}` : `Pin #${item.id} to chart`;
+                pinBtn.setAttribute('aria-label', pinBtn.title);
+                pinBtn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    togglePin(item.id);
+                });
+                tdPin.appendChild(pinBtn);
+            }
+            tr.appendChild(tdPin);
+
             // #
             const tdId = document.createElement('td');
-            tdId.className = 'num cell-id';
+            tdId.className = 'num cell-id col-cell-id';
             tdId.textContent = String(item.id);
             tr.appendChild(tdId);
 
             // Prediction (regular weight, never bold)
             const tdPred = document.createElement('td');
-            tdPred.className = 'cell-pred';
+            tdPred.className = 'cell-pred col-cell-pred';
             if (item.live && item.url) {
                 const a = document.createElement('a');
                 a.href = item.url;
                 a.target = '_blank';
                 a.rel = 'noopener';
                 a.textContent = label;
+                const tips = [];
                 if (item.verbatim && item.verbatim.toLowerCase() !== label.toLowerCase()) {
-                    a.title = 'Full wording: ' + item.verbatim;
+                    tips.push('Full wording: ' + item.verbatim);
                 }
+                if (item.liquidity) tips.push(`Liquidity: ${fmtManaPlain(item.liquidity)}`);
+                if (tips.length) a.title = tips.join('\n');
                 tdPred.appendChild(a);
                 const arrow = document.createElement('span');
                 arrow.className = 'ext-arrow';
@@ -1072,7 +2608,7 @@
 
             // Category (clickable quick-filter toggle)
             const tdSec = document.createElement('td');
-            tdSec.className = 'cell-sec';
+            tdSec.className = 'cell-sec col-cell-sec';
             const secBtn = document.createElement('button');
             secBtn.type = 'button';
             secBtn.className = 'sec-btn' + (state.sections.has(item.section) ? ' sec-active' : '');
@@ -1087,9 +2623,9 @@
             tdSec.appendChild(secBtn);
             tr.appendChild(tdSec);
 
-            // Astra latest
+            // Astra
             const tdAstra = document.createElement('td');
-            tdAstra.className = 'num';
+            tdAstra.className = 'num col-cell-astra';
             tdAstra.textContent = fmtPct(item.astraLatest, 0);
             if (item.astraHistory && item.astraHistory.length) {
                 tdAstra.title = item.astraHistory
@@ -1098,9 +2634,9 @@
             }
             tr.appendChild(tdAstra);
 
-            // Market
+            // Market (neutral dark ink for open; semantic color only on resolved YES/NO)
             const tdMarket = document.createElement('td');
-            tdMarket.className = 'num cell-market';
+            tdMarket.className = 'num cell-market col-cell-market';
             if (!item.live) {
                 tdMarket.classList.add('muted');
                 tdMarket.textContent = '\u2014';
@@ -1108,6 +2644,7 @@
                 tdMarket.classList.add('resolved-no');
                 tdMarket.textContent = 'NO';
             } else if (item.isResolved && item.resolution === 'YES') {
+                tdMarket.classList.add('resolved-yes');
                 tdMarket.textContent = 'YES';
             } else {
                 tdMarket.textContent = fmtPct(item.probability, 1);
@@ -1116,38 +2653,61 @@
 
             // Gap (Market - Astra)
             const tdGap = document.createElement('td');
-            tdGap.className = 'num cell-gap';
+            tdGap.className = 'num cell-gap col-cell-gap';
             if (!item.live) {
                 tdGap.classList.add('cell-muted');
                 tdGap.textContent = '\u2014';
             } else {
-                tdGap.textContent = fmtGap(item.gap);
-                if (item.gap < -0.05) tdGap.classList.add('gap-neg');
-                else if (item.gap > 0.05) tdGap.classList.add('gap-pos');
+                tdGap.textContent = fmtSignedPct(item.gap, 1);
+                if (item.gap <= -GAP_NEUTRAL) tdGap.classList.add('gap-neg');
+                else if (item.gap >= GAP_NEUTRAL) tdGap.classList.add('gap-pos');
                 else tdGap.classList.add('gap-zero');
                 tdGap.title = `Market (${item.probability}%) \u2212 Astra (${item.astraLatest}%)`;
             }
             tr.appendChild(tdGap);
 
-            // Market history sparkline (with Astra's value pinned inside)
+            // Period Change (honest null -> dash with launch timestamp tooltip)
+            const tdChg = document.createElement('td');
+            tdChg.className = 'num cell-chg col-cell-chg';
+            const dVal = item[period.deltaKey];
+            if (!item.live || dVal === null || dVal === undefined) {
+                tdChg.classList.add('cell-muted');
+                tdChg.textContent = '\u2014';
+                if (item.live && item.createdTime) {
+                    tdChg.title = `Launched ${fmtTimestamp(new Date(item.createdTime).toISOString())} (younger than ${period.deltaLabel} baseline)`;
+                }
+            } else {
+                tdChg.textContent = fmtSignedPct(dVal, 1);
+                if (dVal <= -DELTA_NEUTRAL) tdChg.classList.add('gap-neg');
+                else if (dVal >= DELTA_NEUTRAL) tdChg.classList.add('gap-pos');
+                else tdChg.classList.add('gap-zero');
+                tdChg.title = `Probability change over last ${period.deltaLabel}`;
+            }
+            tr.appendChild(tdChg);
+
+            // Market history sparkline synced to active window
             const tdSpark = document.createElement('td');
-            tdSpark.className = 'center cell-spark';
-            tdSpark.appendChild(buildSparkline(item));
+            tdSpark.className = 'center cell-spark col-cell-spark';
+            tdSpark.appendChild(buildSparkline(item, win.tMin, win.tMax));
             tr.appendChild(tdSpark);
 
             // Traders
             const tdTraders = document.createElement('td');
-            tdTraders.className = item.live ? 'num' : 'num cell-muted';
+            tdTraders.className = (item.live ? 'num' : 'num cell-muted') + ' col-cell-traders';
             tdTraders.textContent = item.live ? String(item.traders) : '\u2014';
+            if (item.live && typeof item.openTraders === 'number') {
+                tdTraders.title = `${item.traders} lifetime traders (${item.openTraders} currently open)`;
+            }
             tr.appendChild(tdTraders);
 
-            // Volume with subtle Manifold-indigo magnitude bar & crossed-M glyph
+            // Period / Lifetime Volume
             const tdVol = document.createElement('td');
-            tdVol.className = item.live ? 'num vol-cell' : 'num cell-muted';
+            tdVol.className = (item.live ? 'num vol-cell' : 'num cell-muted') + ' col-cell-volume';
+            const volVal = Number(item[period.volKey] || 0);
             if (item.live) {
                 const wrap = document.createElement('span');
                 wrap.className = 'vol-wrap';
-                const pctW = item.volume > 0 ? Math.max(4, Math.round((item.volume / maxVol) * 100)) : 0;
+                const pctW = volVal > 0 ? Math.max(4, Math.round((volVal / maxVol) * 100)) : 0;
                 if (pctW > 0) {
                     const bar = document.createElement('span');
                     bar.className = 'vol-bar';
@@ -1156,77 +2716,32 @@
                 }
                 const txt = document.createElement('span');
                 txt.className = 'vol-text';
-                appendMana(txt, item.volume);
+                appendMana(txt, volVal);
                 wrap.appendChild(txt);
                 tdVol.appendChild(wrap);
+                if (period.volKey !== 'volume') {
+                    tdVol.title = `${period.volLabel}: ${fmtManaPlain(volVal)} (all-time: ${fmtManaPlain(item.volume)})`;
+                }
             } else {
                 tdVol.textContent = '\u2014';
             }
             tr.appendChild(tdVol);
 
-            // Liquidity
-            const tdLiq = document.createElement('td');
-            tdLiq.className = item.live ? 'num' : 'num cell-muted';
-            if (item.live) {
-                appendMana(tdLiq, item.liquidity);
+            // Last trade relative age
+            const tdLast = document.createElement('td');
+            tdLast.className = 'num cell-last col-cell-last';
+            if (item.live && item.lastBetTime) {
+                tdLast.textContent = fmtRelativeAge(item.lastBetTime, nowMs);
+                tdLast.title = `Last trade: ${fmtTimestamp(new Date(item.lastBetTime).toISOString())}`;
             } else {
-                tdLiq.textContent = '\u2014';
+                tdLast.classList.add('cell-muted');
+                tdLast.textContent = '\u2014';
             }
-            tr.appendChild(tdLiq);
+            tr.appendChild(tdLast);
 
             tbody.appendChild(tr);
         }
     }
-
-    const FACTION_META = [
-        {
-            key: 'skeptic',
-            label: 'Blanket Skeptics',
-            color: '#b91c1c',
-            desc: '3+ open markets, net stake >= 88% NO (dir <= -0.75)',
-        },
-        {
-            key: 'selective',
-            label: 'Selective Traders',
-            color: '#4338ca',
-            desc: '3+ open markets, backing some claims while fading others',
-        },
-        {
-            key: 'bull',
-            label: 'Astra Bulls',
-            color: '#0f766e',
-            desc: '3+ open markets, net stake >= 68% YES (dir >= +0.35)',
-        },
-        {
-            key: 'focused',
-            label: 'Focused (1\u20132 mkts)',
-            color: '#64748b',
-            desc: 'Active in 1 or 2 specific claims',
-        },
-    ];
-
-    const WEIGHT_META = [
-        {
-            key: 'raw',
-            label: 'Raw stake (|M|)',
-            title: 'Weighted linearly by open mark-to-market mana at stake (price-setting capital)',
-        },
-        {
-            key: 'quad',
-            label: 'Quadratic (\u221aM)',
-            title: 'Sum of sqrt(|stake|) per position: 100x larger bet gets 10x weight',
-        },
-        {
-            key: 'logVoice',
-            label: 'Log-voice',
-            title: 'Each trader gets voice log(1 + total open stake), allocated by their own stake share per market',
-        },
-        {
-            key: 'equal',
-            label: 'Equal per trader',
-            title: 'Each active trader gets total voice 1.0, allocated by their own stake share per market',
-        },
-    ];
 
     function renderCategoryBreakdown() {
         const tbody = document.getElementById('cat-breakdown-tbody');
@@ -1283,8 +2798,8 @@
             tr.appendChild(tdM);
 
             const tdG = document.createElement('td');
-            tdG.className = 'num cell-gap ' + (r.avgG < -0.05 ? 'gap-neg' : r.avgG > 0.05 ? 'gap-pos' : 'gap-zero');
-            tdG.textContent = fmtGap(r.avgG);
+            tdG.className = 'num cell-gap ' + (r.avgG <= -GAP_NEUTRAL ? 'gap-neg' : r.avgG >= GAP_NEUTRAL ? 'gap-pos' : 'gap-zero');
+            tdG.textContent = fmtSignedPct(r.avgG, 1);
             tr.appendChild(tdG);
 
             const tdV = document.createElement('td');
@@ -1296,33 +2811,40 @@
         }
     }
 
+    // Fixed x-axis scatter: never clamps #12 (30% Astra) onto 35%
     function renderCalibrationChart(visibleAll) {
         const wrap = document.getElementById('calibration-chart-wrap');
         const readout = document.getElementById('cal-readout');
         const summaryEl = document.getElementById('calibration-summary');
+        const metaEl = document.getElementById('cal-scope-meta');
         if (!wrap) return;
 
-        const live = visibleAll.filter((it) => it.live);
+        const openLive = visibleAll.filter((it) => it.live && !it.isResolved);
         wrap.textContent = '';
-        if (!live.length) {
+        if (metaEl) {
+            metaEl.textContent = `${openLive.length} open claims \u00b7 dashed = equal`;
+        }
+        if (!openLive.length) {
             const empty = document.createElement('div');
             empty.className = 'empty-row';
-            empty.textContent = 'No live markets in current filter.';
+            empty.textContent = 'No open markets in current filter.';
             wrap.appendChild(empty);
             if (summaryEl) summaryEl.textContent = '';
             return;
         }
 
-        const W = 480;
-        const H = 226;
-        const PAD_L = 40;
-        const PAD_R = 16;
+        const measuredW = Math.round(wrap.clientWidth || 480);
+        const W = Math.max(280, Math.min(540, measuredW));
+        const H = 228;
+        const PAD_L = 38;
+        const PAD_R = 14;
         const PAD_T = 12;
         const PAD_B = 34;
         const plotW = W - PAD_L - PAD_R;
         const plotH = H - PAD_T - PAD_B;
 
-        const xMin = 35;
+        const minAstra = Math.min(...openLive.map((it) => Number(it.astraLatest)));
+        const xMin = Math.max(0, Math.min(25, Math.floor((minAstra - 2) / 5) * 5));
         const xMax = 100;
         const xFor = (pct) => PAD_L + ((Math.max(xMin, Math.min(xMax, pct)) - xMin) / (xMax - xMin)) * plotW;
         const yFor = (pct) => PAD_T + plotH * (1 - Math.max(0, Math.min(100, pct)) / 100);
@@ -1331,10 +2853,9 @@
             class: 'cal-svg',
             viewBox: `0 0 ${W} ${H}`,
             role: 'img',
-            'aria-label': 'Scatter plot of Astra confidence versus Manifold market price with binned average curve',
+            'aria-label': 'Scatter plot of Astra prediction versus open Manifold market price',
         });
 
-        // Gridlines
         for (const t of [0, 25, 50, 75, 100]) {
             const y = yFor(t);
             svg.appendChild(svgEl('line', { x1: PAD_L, x2: W - PAD_R, y1: y.toFixed(1), y2: y.toFixed(1), stroke: '#eceff3', 'stroke-width': 1 }));
@@ -1342,7 +2863,10 @@
             lbl.textContent = `${t}%`;
             svg.appendChild(lbl);
         }
-        for (const t of [40, 55, 70, 85, 100]) {
+
+        const xTicks = xMin <= 25 ? [25, 40, 55, 70, 85, 100] : [40, 55, 70, 85, 100];
+        for (const t of xTicks) {
+            if (t < xMin) continue;
             const x = xFor(t);
             svg.appendChild(svgEl('line', { x1: x.toFixed(1), x2: x.toFixed(1), y1: PAD_T, y2: H - PAD_B, stroke: '#f3f5f8', 'stroke-width': 1 }));
             const lbl = svgEl('text', { x: x.toFixed(1), y: H - 14, 'text-anchor': 'middle', 'font-size': 9.5, fill: '#6b7280' });
@@ -1356,8 +2880,8 @@
         // Dashed diagonal Market = Astra
         svg.appendChild(
             svgEl('line', {
-                x1: xFor(35).toFixed(1),
-                y1: yFor(35).toFixed(1),
+                x1: xFor(xMin).toFixed(1),
+                y1: yFor(xMin).toFixed(1),
                 x2: xFor(100).toFixed(1),
                 y2: yFor(100).toFixed(1),
                 stroke: '#d97706',
@@ -1367,32 +2891,30 @@
             })
         );
 
-        const defaultReadout = 'Each dot is one live market (larger = higher volume); dark curve shows bucket averages.';
-        const maxVol = Math.max(1, ...live.map((it) => Number(it.volume || 0)));
+        const defaultReadout = 'Each dot is one open market (larger = higher volume); dark curve shows tier averages.';
+        const maxVol = Math.max(1, ...openLive.map((it) => Number(it.volume || 0)));
 
-        // Individual market dots
-        for (const it of live) {
+        for (const it of openLive) {
             const volNorm = Math.sqrt(Math.max(0, Number(it.volume || 0)) / maxVol);
             const r = (2.6 + volNorm * 3.8).toFixed(1);
-            // Tiny deterministic X jitter (+/- 0.7%) so markets sharing exact Astra % stay legible
             const jx = (((it.id * 37) % 15) - 7) * 0.1;
             const cx = xFor(it.astraLatest + jx);
             const cy = yFor(it.probability);
-            const color = it.gap < -0.05 ? '#b91c1c' : it.gap > 0.05 ? '#0f766e' : '#64748b';
+            const color = it.gap <= -GAP_NEUTRAL ? '#b91c1c' : it.gap >= GAP_NEUTRAL ? '#0f766e' : '#64748b';
             const dot = svgEl('circle', {
                 class: 'map-pt',
                 cx: cx.toFixed(1),
                 cy: cy.toFixed(1),
                 r,
                 fill: color,
-                'fill-opacity': 0.55,
+                'fill-opacity': 0.56,
                 stroke: '#ffffff',
                 'stroke-width': 0.7,
             });
             dot.addEventListener('mouseenter', () => {
                 if (!readout) return;
                 readout.classList.add('has-hover');
-                readout.textContent = `#${it.id} ${it.displayTitle || it.title} \u00b7 Astra ${Math.round(it.astraLatest)}% \u2192 Market ${fmtPct(it.probability, 1)} (${fmtGap(it.gap)})`;
+                readout.textContent = `#${it.id} ${it.displayTitle || it.title} \u00b7 Astra ${Math.round(it.astraLatest)}% \u2192 Market ${fmtPct(it.probability, 1)} (${fmtSignedPct(it.gap, 1)})`;
             });
             dot.addEventListener('mouseleave', () => {
                 if (!readout) return;
@@ -1403,16 +2925,15 @@
             svg.appendChild(dot);
         }
 
-        // Binned average curve across Astra confidence tiers
         const bins = [
-            { label: '40\u201365%', lo: 0, hi: 65 },
+            { label: '30\u201365%', lo: 0, hi: 65 },
             { label: '70\u201375%', lo: 66, hi: 75 },
             { label: '80\u201385%', lo: 76, hi: 85 },
             { label: '90\u201395%', lo: 86, hi: 100 },
         ];
         const binStats = [];
         for (const b of bins) {
-            const members = live.filter((it) => it.astraLatest >= b.lo && it.astraLatest <= b.hi);
+            const members = openLive.filter((it) => it.astraLatest >= b.lo && it.astraLatest <= b.hi);
             if (!members.length) continue;
             const avgA = members.reduce((acc, it) => acc + it.astraLatest, 0) / members.length;
             const avgM = members.reduce((acc, it) => acc + it.probability, 0) / members.length;
@@ -1427,24 +2948,22 @@
                     d: pathD,
                     fill: 'none',
                     stroke: '#111111',
-                    'stroke-width': 2.1,
+                    'stroke-width': 2.0,
                     'pointer-events': 'none',
                 })
             );
         }
         for (const b of binStats) {
-            const cx = xFor(b.avgA);
-            const cy = yFor(b.avgM);
             const pt = svgEl('circle', {
-                cx: cx.toFixed(1),
-                cy: cy.toFixed(1),
-                r: 4.4,
+                cx: xFor(b.avgA).toFixed(1),
+                cy: yFor(b.avgM).toFixed(1),
+                r: 4.3,
                 fill: '#111111',
                 stroke: '#ffffff',
-                'stroke-width': 1.4,
+                'stroke-width': 1.3,
             });
             const tip = svgEl('title');
-            tip.textContent = `Astra ${b.label} (${b.n} markets): avg Astra ${b.avgA.toFixed(1)}% \u2192 avg Market ${b.avgM.toFixed(1)}% (${fmtGap(b.avgG)})`;
+            tip.textContent = `Astra ${b.label} (${b.n} claims): avg Astra ${b.avgA.toFixed(1)}% \u2192 avg Market ${b.avgM.toFixed(1)}% (${fmtSignedPct(b.avgG, 1)})`;
             pt.appendChild(tip);
             svg.appendChild(pt);
         }
@@ -1454,14 +2973,14 @@
         if (summaryEl) {
             const topBin = binStats.find((b) => b.lo === 86);
             const lowBin = binStats.find((b) => b.lo === 0);
-            const belowCnt = live.filter((it) => it.gap < -0.05).length;
-            const aboveCnt = live.filter((it) => it.gap > 0.05).length;
+            const belowCnt = openLive.filter((it) => it.gap <= -GAP_NEUTRAL).length;
+            const aboveCnt = openLive.filter((it) => it.gap >= GAP_NEUTRAL).length;
             if (topBin && lowBin) {
                 summaryEl.textContent =
-                    `Traders price ${belowCnt} of ${live.length} claims below Astra (${aboveCnt} above). ` +
-                    `Astra's 90\u201395% claims (${topBin.n}) average ${topBin.avgM.toFixed(1)}% (${fmtGap(topBin.avgG)}) vs. ${lowBin.avgM.toFixed(1)}% (${fmtGap(lowBin.avgG)}) on \u226465% claims.`;
+                    `Traders price ${belowCnt} of ${openLive.length} open claims at least 2% below Astra (${aboveCnt} above). ` +
+                    `Astra's 90\u201395% claims (${topBin.n}) average ${topBin.avgM.toFixed(1)}% (${fmtSignedPct(topBin.avgG, 1)}) vs. ${lowBin.avgM.toFixed(1)}% (${fmtSignedPct(lowBin.avgG, 1)}) on \u226465% claims.`;
             } else {
-                summaryEl.textContent = `Traders price ${belowCnt} of ${live.length} claims below Astra (${aboveCnt} above).`;
+                summaryEl.textContent = `Traders price ${belowCnt} of ${openLive.length} open claims below Astra (${aboveCnt} above).`;
             }
         }
     }
@@ -1551,7 +3070,7 @@
         if (mode === 'raw') return t.totalMtm;
         if (mode === 'quad') return t.yesQuad + t.noQuad;
         if (mode === 'equal') return 1.0;
-        return Math.log1p(t.totalMtm); // logVoice
+        return Math.log1p(t.totalMtm);
     }
 
     function traderYesNoVoice(t, mode) {
@@ -1561,6 +3080,21 @@
         const shareN = t.noMtm / t.totalMtm;
         const v = mode === 'equal' ? 1.0 : Math.log1p(t.totalMtm);
         return [v * shareY, v * shareN];
+    }
+
+    function computeWeightSplit(activeTraders, mode) {
+        let wy = 0;
+        let wn = 0;
+        for (const t of activeTraders) {
+            const [y, n] = traderYesNoVoice(t, mode);
+            wy += y;
+            wn += n;
+        }
+        const tot = wy + wn;
+        return {
+            yPct: tot > 0 ? (100 * wy) / tot : 0,
+            nPct: tot > 0 ? (100 * wn) / tot : 0,
+        };
     }
 
     function renderWeightComparison(activeTraders) {
@@ -1580,17 +3114,7 @@
         }
 
         for (const wMeta of WEIGHT_META) {
-            let wy = 0;
-            let wn = 0;
-            for (const t of activeTraders) {
-                const [y, n] = traderYesNoVoice(t, wMeta.key);
-                wy += y;
-                wn += n;
-            }
-            const tot = wy + wn;
-            const yPct = tot > 0 ? (100 * wy) / tot : 0;
-            const nPct = tot > 0 ? (100 * wn) / tot : 0;
-
+            const { yPct, nPct } = computeWeightSplit(activeTraders, wMeta.key);
             const tr = document.createElement('tr');
             tr.className = 'row-clickable' + (state.weightMode === wMeta.key ? ' row-selected' : '');
             tr.title = wMeta.title;
@@ -1600,7 +3124,20 @@
             });
 
             const tdName = document.createElement('td');
-            tdName.textContent = wMeta.label;
+            const radio = document.createElement('span');
+            radio.className = 'weight-radio';
+            radio.setAttribute('aria-hidden', 'true');
+            tdName.appendChild(radio);
+            tdName.appendChild(document.createTextNode(wMeta.label));
+            if (wMeta.manaSuffix === 'raw') {
+                tdName.appendChild(document.createTextNode(' (|'));
+                tdName.appendChild(createManaIcon());
+                tdName.appendChild(document.createTextNode('|)'));
+            } else if (wMeta.manaSuffix === 'sqrt') {
+                tdName.appendChild(document.createTextNode(' (\u221a'));
+                tdName.appendChild(createManaIcon());
+                tdName.appendChild(document.createTextNode(')'));
+            }
             tr.appendChild(tdName);
 
             const tdY = document.createElement('td');
@@ -1711,7 +3248,7 @@
         wrap.textContent = '';
 
         const defaultReadout =
-            'Horizontal position shows directional stance (100% NO to 100% YES); vertical position shows open markets traded (log scale); marker size scales with open stake.';
+            'Horizontal axis: net position share (100% NO to 100% YES); vertical axis: open markets traded (log scale); marker size: open stake.';
         if (readout) {
             readout.classList.remove('has-hover');
             readout.textContent = defaultReadout;
@@ -1725,12 +3262,14 @@
             return;
         }
 
-        const W = 1000;
-        const H = 230;
-        const PAD_L = 56;
-        const PAD_R = 26;
-        const PAD_T = 24;
-        const PAD_B = 30;
+        const measuredW = Math.round(wrap.clientWidth || 920);
+        const W = Math.max(300, Math.min(1000, measuredW));
+        const narrow = W < 540;
+        const H = narrow ? 205 : 226;
+        const PAD_L = narrow ? 46 : 56;
+        const PAD_R = narrow ? 16 : 24;
+        const PAD_T = 22;
+        const PAD_B = 28;
         const plotW = W - PAD_L - PAD_R;
         const plotH = H - PAD_T - PAD_B;
 
@@ -1743,10 +3282,9 @@
             class: 'trader-map-svg',
             viewBox: `0 0 ${W} ${H}`,
             role: 'img',
-            'aria-label': 'Anonymous trader map plotting directional stance versus number of open markets traded',
+            'aria-label': 'Anonymous trader map plotting net YES/NO share versus open markets traded',
         });
 
-        // Y-axis ticks (log scale)
         for (const mTick of [1, 3, 10, 30, 89]) {
             if (mTick > maxMkts) continue;
             const y = yFor(mTick);
@@ -1762,21 +3300,28 @@
                     'stroke-dasharray': isSplit ? '4 3' : '',
                 })
             );
-            const lbl = svgEl('text', { x: PAD_L - 8, y: (y + 3.5).toFixed(1), 'text-anchor': 'end', 'font-size': 10, fill: '#6b7280' });
-            lbl.textContent = `${mTick} mkt${mTick === 1 ? '' : 's'}`;
+            const lbl = svgEl('text', { x: PAD_L - 6, y: (y + 3.5).toFixed(1), 'text-anchor': 'end', 'font-size': narrow ? 9 : 10, fill: '#6b7280' });
+            lbl.textContent = narrow ? `${mTick}` : `${mTick} mkt${mTick === 1 ? '' : 's'}`;
             svg.appendChild(lbl);
         }
 
-        // X-axis ticks & faction threshold lines
-        const xTicks = [
-            { v: -1, txt: '100% NO' },
-            { v: -0.75, txt: '', guide: true },
-            { v: -0.5, txt: '75% NO' },
-            { v: 0, txt: '50 / 50', zero: true },
-            { v: 0.35, txt: '', guide: true },
-            { v: 0.5, txt: '75% YES' },
-            { v: 1, txt: '100% YES' },
-        ];
+        const xTicks = narrow
+            ? [
+                { v: -1, txt: '100% NO' },
+                { v: -0.75, txt: '', guide: true },
+                { v: 0, txt: '50/50', zero: true },
+                { v: 0.35, txt: '', guide: true },
+                { v: 1, txt: '100% YES' },
+            ]
+            : [
+                { v: -1, txt: '100% NO' },
+                { v: -0.75, txt: '', guide: true },
+                { v: -0.5, txt: '75% NO' },
+                { v: 0, txt: '50 / 50', zero: true },
+                { v: 0.35, txt: '', guide: true },
+                { v: 0.5, txt: '75% YES' },
+                { v: 1, txt: '100% YES' },
+            ];
         for (const xt of xTicks) {
             const x = xFor(xt.v);
             svg.appendChild(
@@ -1793,9 +3338,9 @@
             if (xt.txt) {
                 const lbl = svgEl('text', {
                     x: x.toFixed(1),
-                    y: H - 8,
+                    y: H - 7,
                     'text-anchor': xt.v === -1 ? 'start' : xt.v === 1 ? 'end' : 'middle',
-                    'font-size': 10,
+                    'font-size': narrow ? 9 : 10,
                     fill: xt.v < 0 ? '#991b1b' : xt.v > 0 ? '#0f766e' : '#6b7280',
                 });
                 lbl.textContent = xt.txt;
@@ -1803,41 +3348,38 @@
             }
         }
 
-        // Subtle faction region labels placed cleanly above the top gridline (zero dot overlap)
         const qLabels = [
-            { x: xFor(-0.88), y: 12, txt: 'Blanket Skeptics', fill: '#b91c1c' },
-            { x: xFor(-0.2), y: 12, txt: 'Selective Traders', fill: '#4338ca' },
-            { x: xFor(0.68), y: 12, txt: 'Astra Bulls', fill: '#0f766e' },
+            { x: xFor(-0.88), y: 12, txt: 'Mostly NO', fill: '#b91c1c' },
+            { x: xFor(-0.2), y: 12, txt: 'Mixed', fill: '#4338ca' },
+            { x: xFor(0.68), y: 12, txt: 'Mostly YES', fill: '#0f766e' },
         ];
         for (const ql of qLabels) {
-            const tEl = svgEl('text', { x: ql.x.toFixed(1), y: ql.y, 'text-anchor': 'middle', 'font-size': 10, fill: ql.fill, 'fill-opacity': 0.8, 'font-weight': 600 });
+            const tEl = svgEl('text', { x: ql.x.toFixed(1), y: ql.y, 'text-anchor': 'middle', 'font-size': narrow ? 9 : 10, fill: ql.fill, 'fill-opacity': 0.8, 'font-weight': 600 });
             tEl.textContent = ql.txt;
             svg.appendChild(tEl);
         }
 
         const colorByFaction = Object.fromEntries(FACTION_META.map((f) => [f.key, f.color]));
-        const labelByFaction = Object.fromEntries(FACTION_META.map((f) => [f.key, f.label]));
+        const labelByFaction = Object.fromEntries(FACTION_META.map((f) => [f.key, f.shortLabel]));
 
-        // Draw small-stake traders first so high-stake traders remain clickable on top
         const ordered = activeTraders.slice().sort((a, b) => a.totalMtm - b.totalMtm);
         let leftStack = 0;
         let rightStack = 0;
         for (const t of ordered) {
-            // Inward beeswarm fan-out for stacked 1-2 market endpoints at +/-100%
             let jx = 0;
             let jy = 0;
             if (t.openMkts <= 2 && t.dir <= -0.98) {
-                jx = 4 + (leftStack % 5) * 9.5;
+                jx = 4 + (leftStack % 5) * (narrow ? 6.5 : 9.5);
                 jy = (Math.floor(leftStack / 5) - 0.5) * 9;
                 leftStack++;
             } else if (t.openMkts <= 2 && t.dir >= 0.98) {
-                jx = -(4 + (rightStack % 5) * 9.5);
+                jx = -(4 + (rightStack % 5) * (narrow ? 6.5 : 9.5));
                 jy = (Math.floor(rightStack / 5) - 0.5) * 9;
                 rightStack++;
             }
             const cx = Math.max(PAD_L + 6, Math.min(W - PAD_R - 6, xFor(t.dir) + jx));
             const cy = Math.max(PAD_T + 6, Math.min(H - PAD_B - 6, yFor(t.openMkts) + jy));
-            const r = Math.max(4.2, Math.min(11.5, 2.8 + Math.log1p(t.totalMtm) * 0.95));
+            const r = Math.max(4.0, Math.min(narrow ? 9.5 : 11.5, 2.6 + Math.log1p(t.totalMtm) * 0.9));
             const col = colorByFaction[t.faction] || '#64748b';
 
             let shape;
@@ -1901,24 +3443,31 @@
         if (scopeEl) {
             if (state.sections.size > 0) {
                 const names = Array.from(state.sections).sort((a, b) => a.localeCompare(b)).join(', ');
-                scopeEl.textContent = `Filtered to ${names} (${visibleAll.filter((it) => it.live).length} live markets). Category breakdown still lists all 8 categories.`;
+                scopeEl.textContent = `Category table lists all 8 categories. Scatter and trader positions filtered to: ${names}.`;
             } else {
                 const liveCount = state.data.items.filter((it) => it.live).length;
-                scopeEl.textContent = `Live aggregate breakdown across all ${liveCount} active markets and anonymous open positions.`;
+                scopeEl.textContent = `Aggregate comparisons across all ${liveCount} live claims.`;
             }
         }
 
         document.querySelectorAll('.pill[data-acct-mode]').forEach((btn) => {
             btn.classList.toggle('active', btn.dataset.acctMode === state.acctMode);
         });
-        document.querySelectorAll('.pill[data-weight-mode]').forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.weightMode === state.weightMode);
-        });
 
         renderCategoryBreakdown();
         renderCalibrationChart(visibleAll);
 
         const { active, openHumans, openBots, hiddenBots, flatCount } = computeTraderProfiles();
+        const logSplit = computeWeightSplit(active, 'logVoice');
+        const rawSplit = computeWeightSplit(active, 'raw');
+
+        const detailsSum = document.getElementById('trader-details-summary');
+        if (detailsSum) {
+            detailsSum.textContent =
+                `${active.length} open (${openHumans} humans, ${openBots} bots) \u00b7 ` +
+                `Log-voice ${logSplit.yPct.toFixed(0)}% YES vs. Raw stake ${rawSplit.yPct.toFixed(0)}% YES`;
+        }
+
         const covEl = document.getElementById('trader-coverage');
         if (covEl) {
             const parts = [];
@@ -1928,22 +3477,32 @@
             } else {
                 parts.push(`${active.length} open traders (${openHumans} humans, ${openBots} bots)`);
             }
-            if (flatCount > 0) parts.push(`${flatCount} closed/flat excluded`);
+            if (flatCount > 0) parts.push(`${flatCount} exited excluded`);
+            if (state.query.trim()) parts.push('text search applies to claims table only');
             covEl.textContent = parts.join(' \u00b7 ');
         }
 
         renderWeightComparison(active);
         renderFactionsTable(active);
-        renderTraderMap(active);
+
+        // Render map only when details is open (so width measurement is exact)
+        const detailsEl = document.getElementById('trader-details');
+        if (!detailsEl || detailsEl.open) {
+            renderTraderMap(active);
+        }
     }
 
     function renderAll() {
+        if (!state.data) return;
+        syncHashFromState();
         const visible = getVisibleItems();
+        const period = getPeriodSpec(visible.filter((it) => it.live));
         renderSummary(visible);
         populateSectionPicker();
         renderActiveFilters();
-        renderSortHeaders();
+        renderControlStates(period);
         renderOverviewChart(visible);
+        renderRail(visible);
         renderTable(visible);
         renderAnalysis(visible);
     }
@@ -1964,12 +3523,29 @@
     }
 
     function bindEvents() {
-        document.querySelectorAll('.pill[data-preset]').forEach((btn) => {
+        document.querySelectorAll('.pill[data-range]').forEach((btn) => {
             btn.addEventListener('click', () => {
-                const preset = btn.dataset.preset;
-                if (!PRESETS[preset]) return;
-                state.activePreset = preset;
-                state.sorts = PRESETS[preset].map((s) => ({ ...s }));
+                const r = btn.dataset.range;
+                if (!['24h', '7d', '30d', 'all'].includes(r)) return;
+                state.range = r;
+                renderAll();
+            });
+        });
+
+        document.querySelectorAll('.pill[data-status]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const st = btn.dataset.status;
+                if (!['all', 'open', 'resolved'].includes(st)) return;
+                state.statusFilter = st;
+                renderAll();
+            });
+        });
+
+        document.querySelectorAll('.pill[data-chart-view]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const v = btn.dataset.chartView;
+                if (!['summary', 'categories', 'selected', 'all'].includes(v)) return;
+                state.chartView = v;
                 renderAll();
             });
         });
@@ -1983,6 +3559,54 @@
             });
         });
 
+        document.querySelectorAll('.pill[data-rail-tab]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const tab = btn.dataset.railTab;
+                if (tab !== 'movers' && tab !== 'categories') return;
+                state.railTab = tab;
+                renderAll();
+            });
+        });
+
+        document.querySelectorAll('.pill[data-preset]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const preset = btn.dataset.preset;
+                if (!PRESETS[preset]) return;
+                state.activePreset = preset;
+                state.sorts = PRESETS[preset].map((s) => ({ ...s }));
+                renderAll();
+            });
+        });
+
+        const mobSort = document.getElementById('mobile-sort');
+        if (mobSort) {
+            mobSort.addEventListener('change', (ev) => {
+                const preset = ev.target.value;
+                if (!PRESETS[preset]) return;
+                state.activePreset = preset;
+                state.sorts = PRESETS[preset].map((s) => ({ ...s }));
+                renderAll();
+            });
+        }
+
+        document.querySelectorAll('.pill[data-mobile-cols]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const m = btn.dataset.mobileCols;
+                if (m !== 'compact' && m !== 'full') return;
+                state.mobileCols = m;
+                saveMobileColsLocal();
+                renderAll();
+            });
+        });
+
+        const pinOnlyBtn = document.getElementById('pinned-only-btn');
+        if (pinOnlyBtn) {
+            pinOnlyBtn.addEventListener('click', () => {
+                state.pinnedOnly = !state.pinnedOnly;
+                renderAll();
+            });
+        }
+
         document.querySelectorAll('.pill[data-acct-mode]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const mode = btn.dataset.acctMode;
@@ -1992,52 +3616,119 @@
             });
         });
 
-        document.querySelectorAll('.pill[data-weight-mode]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const mode = btn.dataset.weightMode;
-                if (!WEIGHT_META.some((w) => w.key === mode)) return;
-                state.weightMode = mode;
-                renderAll();
-            });
-        });
-
         document.querySelectorAll('th.sortable').forEach((th) => {
             th.addEventListener('click', () => onHeaderClick(th.dataset.sort));
         });
 
-        document.getElementById('section-picker').addEventListener('change', (ev) => {
-            const val = ev.target.value;
-            if (val) toggleSection(val);
-            ev.target.value = '';
-        });
+        const secPicker = document.getElementById('section-picker');
+        if (secPicker) {
+            secPicker.addEventListener('change', (ev) => {
+                const val = ev.target.value;
+                if (val) toggleSection(val);
+                ev.target.value = '';
+            });
+        }
 
-        document.getElementById('text-filter').addEventListener('input', (ev) => {
-            state.query = ev.target.value;
-            renderAll();
-        });
+        const txtFilter = document.getElementById('text-filter');
+        if (txtFilter) {
+            txtFilter.addEventListener('input', (ev) => {
+                state.query = ev.target.value;
+                renderAll();
+            });
+        }
 
-        document.getElementById('show-unlaunched').addEventListener('change', (ev) => {
-            state.showUnlaunched = ev.target.checked;
-            renderAll();
+        const showUn = document.getElementById('show-unlaunched');
+        if (showUn) {
+            showUn.addEventListener('change', (ev) => {
+                state.showUnlaunched = ev.target.checked;
+                renderAll();
+            });
+        }
+
+        // Re-measure responsive trader map when disclosure opens
+        const detailsEl = document.getElementById('trader-details');
+        if (detailsEl) {
+            detailsEl.addEventListener('toggle', () => {
+                if (detailsEl.open && state.data) {
+                    const { active } = computeTraderProfiles();
+                    renderTraderMap(active);
+                }
+            });
+        }
+
+        // Responsive SVG re-render on viewport resize
+        let resizeTimer = null;
+        window.addEventListener('resize', () => {
+            if (!state.data) return;
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                const visible = getVisibleItems();
+                renderOverviewChart(visible);
+                renderCalibrationChart(visible);
+                const dEl = document.getElementById('trader-details');
+                if (!dEl || dEl.open) {
+                    const { active } = computeTraderProfiles();
+                    renderTraderMap(active);
+                }
+            }, 90);
         });
     }
 
-    async function init() {
-        bindEvents();
+    async function fetchSnapshot(isBackground) {
+        const errBox = document.getElementById('load-error');
         try {
             const resp = await fetch('./data.json', { cache: 'no-cache' });
             const text = await resp.text();
             if (!resp.ok) {
                 throw new Error(`HTTP ${resp.status} loading data.json`);
             }
-            state.data = JSON.parse(text);
+            state.data = enrichSnapshot(JSON.parse(text));
+            state.lastFetchMs = Date.now();
+            if (errBox) {
+                errBox.hidden = true;
+                errBox.textContent = '';
+            }
             renderAll();
         } catch (err) {
-            const errBox = document.getElementById('load-error');
-            errBox.hidden = false;
-            errBox.textContent = `Could not load live market snapshot: ${err.message}`;
-            document.getElementById('markets-tbody').textContent = '';
+            if (errBox) {
+                errBox.hidden = false;
+                if (isBackground && state.data) {
+                    errBox.textContent = `Auto-refresh failed (${err.message}). Showing snapshot from ${fmtTimestamp(state.data.generatedAt)}.`;
+                } else {
+                    errBox.textContent = `Could not load live market snapshot: ${err.message}`;
+                }
+            }
+            if (!state.data) {
+                const tb = document.getElementById('markets-tbody');
+                if (tb) tb.textContent = '';
+            }
         }
+    }
+
+    function init() {
+        loadSavedPrefs();
+        loadStateFromHash();
+        bindEvents();
+        fetchSnapshot(false);
+
+        // Live 15-min refresh while tab is visible + refresh on tab return if stale
+        setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                fetchSnapshot(true);
+            }
+        }, REFRESH_INTERVAL_MS);
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && Date.now() - state.lastFetchMs >= REFRESH_INTERVAL_MS) {
+                fetchSnapshot(true);
+            }
+        });
+
+        setInterval(() => {
+            if (state.data && document.visibilityState === 'visible') {
+                updateFreshnessDisplay();
+            }
+        }, 60000);
     }
 
     if (document.readyState === 'loading') {

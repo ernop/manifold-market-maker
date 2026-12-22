@@ -32,6 +32,7 @@ DEFAULT_MIN_INTERVAL_SEC = 0.35
 MAX_SPARKLINE_POINTS = 120
 CACHE_SCHEMA_VERSION = 3
 HOUR_MS = 3_600_000
+DAY_MS = 24 * HOUR_MS
 
 
 def normalize_question(text: str) -> str:
@@ -194,6 +195,41 @@ def downsample_sparkline(points: list[list[float | int]], max_points: int = MAX_
     return sampled
 
 
+def sample_step_value(
+    created_time_ms: int,
+    initial_prob_pct: float,
+    bet_points: list[list[float | int]],
+    target_ms: int,
+) -> float | None:
+    """Return exact step-after probability at target_ms, or None before market creation."""
+    if target_ms < created_time_ms:
+        return None
+    val = round(float(initial_prob_pct), 1)
+    for ts, pct in bet_points:
+        if ts < created_time_ms:
+            continue
+        if ts > target_ms:
+            break
+        val = float(pct)
+    return val
+
+
+def sum_volume_since(vol_buckets: dict[int, float], cutoff_ms: int) -> float:
+    """Sum hourly mana volume buckets overlapping [cutoff_ms, now]."""
+    min_bucket = (int(cutoff_ms) // HOUR_MS) * HOUR_MS
+    return sum(amt for b_ms, amt in vol_buckets.items() if b_ms >= min_bucket)
+
+
+def compute_median(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2 == 1:
+        return round(ordered[mid], 1)
+    return round((ordered[mid - 1] + ordered[mid]) / 2.0, 1)
+
+
 def build_sparkline(
     created_time_ms: int,
     initial_prob_pct: float,
@@ -245,8 +281,23 @@ def build_snapshot(
 
     rows = []
     live_count = 0
+    open_count = 0
+    closed_count = 0
+    resolved_count = 0
+    resolved_yes = 0
+    resolved_no = 0
+    resolved_mkt = 0
     traded_count = 0
+    traded_24h_count = 0
+    traded_7d_count = 0
+    moved_24h_count = 0
+    cov_24h_count = 0
+    cov_7d_count = 0
+    cov_30d_count = 0
     total_volume = 0.0
+    total_vol_24h = 0.0
+    total_vol_7d = 0.0
+    total_vol_30d = 0.0
     total_liquidity = 0.0
     sum_traders = 0
     gaps: list[float] = []
@@ -279,19 +330,28 @@ def build_snapshot(
             rows.append({
                 **base,
                 'live': False,
+                'status': 'unlaunched',
                 'marketId': None,
                 'slug': None,
                 'url': None,
                 'probability': None,
                 'gap': None,
                 'absGap': None,
+                'change24h': None,
+                'change7d': None,
+                'change30d': None,
                 'traders': None,
+                'openTraders': 0,
                 'traderIdx': [],
                 'volume': None,
+                'vol24h': None,
+                'vol7d': None,
+                'vol30d': None,
                 'liquidity': None,
                 'createdTime': None,
                 'lastBetTime': None,
                 'closeTime': None,
+                'resolvedTime': None,
                 'isResolved': False,
                 'resolution': None,
                 'resolutionProbability': None,
@@ -306,12 +366,32 @@ def build_snapshot(
         created_ms = int(matched.get('createdTime') or now)
         last_bet_ms = matched.get('lastBetTime')
         last_bet_ms = int(last_bet_ms) if last_bet_ms is not None else None
+        close_ms = matched.get('closeTime')
+        close_ms = int(close_ms) if close_ms is not None else None
+        resolved_ms = matched.get('resolutionTime')
+        resolved_ms = int(resolved_ms) if resolved_ms is not None else None
         traders = int(matched.get('uniqueBettorCount') or 0)
         volume = round(float(matched.get('volume') or 0.0), 1)
         liquidity = round(float(matched.get('totalLiquidity') or 0.0), 1)
         is_resolved = bool(matched.get('isResolved'))
         resolution = matched.get('resolution')
         res_prob = matched.get('resolutionProbability')
+
+        if is_resolved:
+            status = 'resolved'
+            resolved_count += 1
+            if resolution == 'YES':
+                resolved_yes += 1
+            elif resolution == 'NO':
+                resolved_no += 1
+            elif resolution == 'MKT':
+                resolved_mkt += 1
+        elif close_ms is not None and close_ms <= now:
+            status = 'closed'
+            closed_count += 1
+        else:
+            status = 'open'
+            open_count += 1
 
         if is_resolved and resolution == 'YES':
             prob_pct = 100.0
@@ -324,13 +404,19 @@ def build_snapshot(
 
         gap = round(prob_pct - astra_latest, 1)
         abs_gap = round(abs(gap), 1)
-        gaps.append(gap)
-        abs_gaps.append(abs_gap)
+        if not is_resolved:
+            gaps.append(gap)
+            abs_gaps.append(abs_gap)
         total_volume += volume
         total_liquidity += liquidity
         sum_traders += traders
         if traders > 0:
             traded_count += 1
+        if last_bet_ms is not None:
+            if last_bet_ms >= now - DAY_MS:
+                traded_24h_count += 1
+            if last_bet_ms >= now - 7 * DAY_MS:
+                traded_7d_count += 1
 
         cached_entry = updated_cache.get(market_id)
         if not isinstance(cached_entry, dict):
@@ -394,6 +480,7 @@ def build_snapshot(
             }
 
         trader_indices: list[int] = []
+        open_traders_mkt = 0
         p_frac = prob_pct / 100.0
         sec_name = item['section']
         for uid in sorted(trader_set):
@@ -407,6 +494,7 @@ def build_snapshot(
                 mtm = (sh * 0.5) if is_resolved else (sh * p_frac if sh > 0 else sh * (1.0 - p_frac))
                 abs_mtm = abs(mtm)
                 if abs_mtm >= 0.5:
+                    open_traders_mkt += 1
                     sec_map = trader_sec_agg.setdefault(uid, {})
                     acc = sec_map.get(sec_name)
                     if acc is None:
@@ -421,25 +509,58 @@ def build_snapshot(
                         acc[3] += abs_mtm
                         acc[5] += math.sqrt(abs_mtm)
 
+        # Exact period changes from un-downsampled bet points (None before market existed)
+        init_pct = float(item['astraInitial'])
+        p_24h = sample_step_value(created_ms, init_pct, points, now - DAY_MS)
+        p_7d = sample_step_value(created_ms, init_pct, points, now - 7 * DAY_MS)
+        p_30d = sample_step_value(created_ms, init_pct, points, now - 30 * DAY_MS)
+        change_24h = round(prob_pct - p_24h, 1) if p_24h is not None else None
+        change_7d = round(prob_pct - p_7d, 1) if p_7d is not None else None
+        change_30d = round(prob_pct - p_30d, 1) if p_30d is not None else None
+        if change_24h is not None:
+            cov_24h_count += 1
+            if not is_resolved and abs(change_24h) >= 5.0:
+                moved_24h_count += 1
+        if change_7d is not None:
+            cov_7d_count += 1
+        if change_30d is not None:
+            cov_30d_count += 1
+
+        vol_24h = round(sum_volume_since(vol_buckets, now - DAY_MS), 1)
+        vol_7d = round(sum_volume_since(vol_buckets, now - 7 * DAY_MS), 1)
+        vol_30d = round(sum_volume_since(vol_buckets, now - 30 * DAY_MS), 1)
+        total_vol_24h += vol_24h
+        total_vol_7d += vol_7d
+        total_vol_30d += vol_30d
+
         vol_series = [[b_ms, round(amt, 1)] for b_ms, amt in sorted(vol_buckets.items()) if amt >= 0.1]
-        sparkline = build_sparkline(created_ms, float(item['astraInitial']), points, prob_pct, now)
+        sparkline = build_sparkline(created_ms, init_pct, points, prob_pct, now)
 
         rows.append({
             **base,
             'live': True,
+            'status': status,
             'marketId': market_id,
             'slug': matched.get('slug'),
             'url': matched.get('url'),
             'probability': prob_pct,
             'gap': gap,
             'absGap': abs_gap,
+            'change24h': change_24h,
+            'change7d': change_7d,
+            'change30d': change_30d,
             'traders': traders,
+            'openTraders': open_traders_mkt,
             'traderIdx': trader_indices,
             'volume': volume,
+            'vol24h': vol_24h,
+            'vol7d': vol_7d,
+            'vol30d': vol_30d,
             'liquidity': liquidity,
             'createdTime': created_ms,
             'lastBetTime': last_bet_ms,
-            'closeTime': matched.get('closeTime'),
+            'closeTime': close_ms,
+            'resolvedTime': resolved_ms,
             'isResolved': is_resolved,
             'resolution': resolution,
             'resolutionProbability': round(float(res_prob) * 100.0, 1) if res_prob is not None else None,
@@ -480,6 +601,8 @@ def build_snapshot(
             'sec': sec_compact,
         })
 
+    open_positions = sum(int(t['openMkts']) for t in trader_profiles)
+
     snapshot = {
         'generatedAt': datetime.datetime.fromtimestamp(now / 1000.0, datetime.timezone.utc).isoformat(),
         'generatedAtMs': now,
@@ -489,17 +612,34 @@ def build_snapshot(
         'manifoldTopicUrl': catalog['manifoldTopicUrl'],
         'summary': {
             'liveCount': live_count,
+            'openCount': open_count,
+            'closedCount': closed_count,
+            'resolvedCount': resolved_count,
+            'resolvedYes': resolved_yes,
+            'resolvedNo': resolved_no,
+            'resolvedMkt': resolved_mkt,
             'totalCount': len(catalog['items']),
             'tradedCount': traded_count,
+            'traded24hCount': traded_24h_count,
+            'traded7dCount': traded_7d_count,
+            'moved24hCount': moved_24h_count,
+            'coverage24hCount': cov_24h_count,
+            'coverage7dCount': cov_7d_count,
+            'coverage30dCount': cov_30d_count,
             'uniqueTraders': len(trader_index_map),
             'openTraders': open_humans + open_bots,
             'openHumans': open_humans,
             'openBots': open_bots,
             'flatTraders': flat_traders,
+            'openPositions': open_positions,
             'sumTraders': sum_traders,
             'totalVolume': round(total_volume, 1),
+            'vol24h': round(total_vol_24h, 1),
+            'vol7d': round(total_vol_7d, 1),
+            'vol30d': round(total_vol_30d, 1),
             'totalLiquidity': round(total_liquidity, 1),
             'avgGap': round(sum(gaps) / len(gaps), 1) if gaps else None,
+            'medianGap': compute_median(gaps),
             'avgAbsGap': round(sum(abs_gaps) / len(abs_gaps), 1) if abs_gaps else None,
         },
         'items': rows,
