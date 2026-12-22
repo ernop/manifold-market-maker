@@ -12,6 +12,8 @@
         ],
         activePreset: 'absGap',
         chartMode: 'price', // 'price' (0-100%) | 'delta' (vs. Astra 0%)
+        acctMode: 'all',    // 'all' | 'humans'
+        weightMode: 'logVoice', // 'logVoice' | 'equal' | 'quad' | 'raw'
         sections: new Set(),
         query: '',
         showUnlaunched: false,
@@ -1176,6 +1178,765 @@
         }
     }
 
+    const FACTION_META = [
+        {
+            key: 'skeptic',
+            label: 'Blanket Skeptics',
+            color: '#b91c1c',
+            desc: '3+ open markets, net stake >= 88% NO (dir <= -0.75)',
+        },
+        {
+            key: 'selective',
+            label: 'Selective Traders',
+            color: '#4338ca',
+            desc: '3+ open markets, backing some claims while fading others',
+        },
+        {
+            key: 'bull',
+            label: 'Astra Bulls',
+            color: '#0f766e',
+            desc: '3+ open markets, net stake >= 68% YES (dir >= +0.35)',
+        },
+        {
+            key: 'focused',
+            label: 'Focused (1\u20132 mkts)',
+            color: '#64748b',
+            desc: 'Active in 1 or 2 specific claims',
+        },
+    ];
+
+    const WEIGHT_META = [
+        {
+            key: 'raw',
+            label: 'Raw stake (|M|)',
+            title: 'Weighted linearly by open mark-to-market mana at stake (price-setting capital)',
+        },
+        {
+            key: 'quad',
+            label: 'Quadratic (\u221aM)',
+            title: 'Sum of sqrt(|stake|) per position: 100x larger bet gets 10x weight',
+        },
+        {
+            key: 'logVoice',
+            label: 'Log-voice',
+            title: 'Each trader gets voice log(1 + total open stake), allocated by their own stake share per market',
+        },
+        {
+            key: 'equal',
+            label: 'Equal per trader',
+            title: 'Each active trader gets total voice 1.0, allocated by their own stake share per market',
+        },
+    ];
+
+    function renderCategoryBreakdown() {
+        const tbody = document.getElementById('cat-breakdown-tbody');
+        if (!tbody || !state.data) return;
+        const live = state.data.items.filter((it) => it.live);
+        const bySec = new Map();
+        for (const it of live) {
+            let entry = bySec.get(it.section);
+            if (!entry) {
+                entry = { sec: it.section, n: 0, sumA: 0, sumM: 0, sumG: 0, vol: 0 };
+                bySec.set(it.section, entry);
+            }
+            entry.n += 1;
+            entry.sumA += Number(it.astraLatest || 0);
+            entry.sumM += Number(it.probability || 0);
+            entry.sumG += Number(it.gap || 0);
+            entry.vol += Number(it.volume || 0);
+        }
+        const rows = Array.from(bySec.values())
+            .map((e) => ({
+                sec: e.sec,
+                n: e.n,
+                avgA: e.sumA / e.n,
+                avgM: e.sumM / e.n,
+                avgG: e.sumG / e.n,
+                vol: e.vol,
+            }))
+            .sort((a, b) => a.avgG - b.avgG);
+
+        tbody.textContent = '';
+        for (const r of rows) {
+            const tr = document.createElement('tr');
+            tr.className = 'row-clickable' + (state.sections.has(r.sec) ? ' row-selected' : '');
+            tr.title = state.sections.has(r.sec) ? `Remove ${r.sec} filter` : `Filter by ${r.sec}`;
+            tr.addEventListener('click', () => toggleSection(r.sec));
+
+            const tdSec = document.createElement('td');
+            tdSec.textContent = r.sec;
+            tr.appendChild(tdSec);
+
+            const tdN = document.createElement('td');
+            tdN.className = 'num';
+            tdN.textContent = String(r.n);
+            tr.appendChild(tdN);
+
+            const tdA = document.createElement('td');
+            tdA.className = 'num';
+            tdA.textContent = fmtPct(r.avgA, 1);
+            tr.appendChild(tdA);
+
+            const tdM = document.createElement('td');
+            tdM.className = 'num';
+            tdM.textContent = fmtPct(r.avgM, 1);
+            tr.appendChild(tdM);
+
+            const tdG = document.createElement('td');
+            tdG.className = 'num cell-gap ' + (r.avgG < -0.05 ? 'gap-neg' : r.avgG > 0.05 ? 'gap-pos' : 'gap-zero');
+            tdG.textContent = fmtGap(r.avgG);
+            tr.appendChild(tdG);
+
+            const tdV = document.createElement('td');
+            tdV.className = 'num';
+            appendMana(tdV, r.vol);
+            tr.appendChild(tdV);
+
+            tbody.appendChild(tr);
+        }
+    }
+
+    function renderCalibrationChart(visibleAll) {
+        const wrap = document.getElementById('calibration-chart-wrap');
+        const readout = document.getElementById('cal-readout');
+        const summaryEl = document.getElementById('calibration-summary');
+        if (!wrap) return;
+
+        const live = visibleAll.filter((it) => it.live);
+        wrap.textContent = '';
+        if (!live.length) {
+            const empty = document.createElement('div');
+            empty.className = 'empty-row';
+            empty.textContent = 'No live markets in current filter.';
+            wrap.appendChild(empty);
+            if (summaryEl) summaryEl.textContent = '';
+            return;
+        }
+
+        const W = 480;
+        const H = 226;
+        const PAD_L = 40;
+        const PAD_R = 16;
+        const PAD_T = 12;
+        const PAD_B = 34;
+        const plotW = W - PAD_L - PAD_R;
+        const plotH = H - PAD_T - PAD_B;
+
+        const xMin = 35;
+        const xMax = 100;
+        const xFor = (pct) => PAD_L + ((Math.max(xMin, Math.min(xMax, pct)) - xMin) / (xMax - xMin)) * plotW;
+        const yFor = (pct) => PAD_T + plotH * (1 - Math.max(0, Math.min(100, pct)) / 100);
+
+        const svg = svgEl('svg', {
+            class: 'cal-svg',
+            viewBox: `0 0 ${W} ${H}`,
+            role: 'img',
+            'aria-label': 'Scatter plot of Astra confidence versus Manifold market price with binned average curve',
+        });
+
+        // Gridlines
+        for (const t of [0, 25, 50, 75, 100]) {
+            const y = yFor(t);
+            svg.appendChild(svgEl('line', { x1: PAD_L, x2: W - PAD_R, y1: y.toFixed(1), y2: y.toFixed(1), stroke: '#eceff3', 'stroke-width': 1 }));
+            const lbl = svgEl('text', { x: PAD_L - 6, y: (y + 3.5).toFixed(1), 'text-anchor': 'end', 'font-size': 9.5, fill: '#6b7280' });
+            lbl.textContent = `${t}%`;
+            svg.appendChild(lbl);
+        }
+        for (const t of [40, 55, 70, 85, 100]) {
+            const x = xFor(t);
+            svg.appendChild(svgEl('line', { x1: x.toFixed(1), x2: x.toFixed(1), y1: PAD_T, y2: H - PAD_B, stroke: '#f3f5f8', 'stroke-width': 1 }));
+            const lbl = svgEl('text', { x: x.toFixed(1), y: H - 14, 'text-anchor': 'middle', 'font-size': 9.5, fill: '#6b7280' });
+            lbl.textContent = `${t}%`;
+            svg.appendChild(lbl);
+        }
+        const xTitle = svgEl('text', { x: (PAD_L + W - PAD_R) / 2, y: H - 2, 'text-anchor': 'middle', 'font-size': 9.5, fill: '#6b7280' });
+        xTitle.textContent = 'Astra prediction';
+        svg.appendChild(xTitle);
+
+        // Dashed diagonal Market = Astra
+        svg.appendChild(
+            svgEl('line', {
+                x1: xFor(35).toFixed(1),
+                y1: yFor(35).toFixed(1),
+                x2: xFor(100).toFixed(1),
+                y2: yFor(100).toFixed(1),
+                stroke: '#d97706',
+                'stroke-width': 1.3,
+                'stroke-dasharray': '4 3',
+                'stroke-opacity': 0.85,
+            })
+        );
+
+        const defaultReadout = 'Each dot is one live market (larger = higher volume); dark curve shows bucket averages.';
+        const maxVol = Math.max(1, ...live.map((it) => Number(it.volume || 0)));
+
+        // Individual market dots
+        for (const it of live) {
+            const volNorm = Math.sqrt(Math.max(0, Number(it.volume || 0)) / maxVol);
+            const r = (2.6 + volNorm * 3.8).toFixed(1);
+            // Tiny deterministic X jitter (+/- 0.7%) so markets sharing exact Astra % stay legible
+            const jx = (((it.id * 37) % 15) - 7) * 0.1;
+            const cx = xFor(it.astraLatest + jx);
+            const cy = yFor(it.probability);
+            const color = it.gap < -0.05 ? '#b91c1c' : it.gap > 0.05 ? '#0f766e' : '#64748b';
+            const dot = svgEl('circle', {
+                class: 'map-pt',
+                cx: cx.toFixed(1),
+                cy: cy.toFixed(1),
+                r,
+                fill: color,
+                'fill-opacity': 0.55,
+                stroke: '#ffffff',
+                'stroke-width': 0.7,
+            });
+            dot.addEventListener('mouseenter', () => {
+                if (!readout) return;
+                readout.classList.add('has-hover');
+                readout.textContent = `#${it.id} ${it.displayTitle || it.title} \u00b7 Astra ${Math.round(it.astraLatest)}% \u2192 Market ${fmtPct(it.probability, 1)} (${fmtGap(it.gap)})`;
+            });
+            dot.addEventListener('mouseleave', () => {
+                if (!readout) return;
+                readout.classList.remove('has-hover');
+                readout.textContent = defaultReadout;
+            });
+            dot.addEventListener('click', () => jumpToRow(it.id));
+            svg.appendChild(dot);
+        }
+
+        // Binned average curve across Astra confidence tiers
+        const bins = [
+            { label: '40\u201365%', lo: 0, hi: 65 },
+            { label: '70\u201375%', lo: 66, hi: 75 },
+            { label: '80\u201385%', lo: 76, hi: 85 },
+            { label: '90\u201395%', lo: 86, hi: 100 },
+        ];
+        const binStats = [];
+        for (const b of bins) {
+            const members = live.filter((it) => it.astraLatest >= b.lo && it.astraLatest <= b.hi);
+            if (!members.length) continue;
+            const avgA = members.reduce((acc, it) => acc + it.astraLatest, 0) / members.length;
+            const avgM = members.reduce((acc, it) => acc + it.probability, 0) / members.length;
+            binStats.push({ ...b, n: members.length, avgA, avgM, avgG: avgM - avgA });
+        }
+        if (binStats.length >= 2) {
+            const pathD = binStats
+                .map((b, i) => `${i === 0 ? 'M' : 'L'}${xFor(b.avgA).toFixed(1)},${yFor(b.avgM).toFixed(1)}`)
+                .join(' ');
+            svg.appendChild(
+                svgEl('path', {
+                    d: pathD,
+                    fill: 'none',
+                    stroke: '#111111',
+                    'stroke-width': 2.1,
+                    'pointer-events': 'none',
+                })
+            );
+        }
+        for (const b of binStats) {
+            const cx = xFor(b.avgA);
+            const cy = yFor(b.avgM);
+            const pt = svgEl('circle', {
+                cx: cx.toFixed(1),
+                cy: cy.toFixed(1),
+                r: 4.4,
+                fill: '#111111',
+                stroke: '#ffffff',
+                'stroke-width': 1.4,
+            });
+            const tip = svgEl('title');
+            tip.textContent = `Astra ${b.label} (${b.n} markets): avg Astra ${b.avgA.toFixed(1)}% \u2192 avg Market ${b.avgM.toFixed(1)}% (${fmtGap(b.avgG)})`;
+            pt.appendChild(tip);
+            svg.appendChild(pt);
+        }
+
+        wrap.appendChild(svg);
+
+        if (summaryEl) {
+            const topBin = binStats.find((b) => b.lo === 86);
+            const lowBin = binStats.find((b) => b.lo === 0);
+            const belowCnt = live.filter((it) => it.gap < -0.05).length;
+            const aboveCnt = live.filter((it) => it.gap > 0.05).length;
+            if (topBin && lowBin) {
+                summaryEl.textContent =
+                    `Traders price ${belowCnt} of ${live.length} claims below Astra (${aboveCnt} above). ` +
+                    `Astra's 90\u201395% claims (${topBin.n}) average ${topBin.avgM.toFixed(1)}% (${fmtGap(topBin.avgG)}) vs. ${lowBin.avgM.toFixed(1)}% (${fmtGap(lowBin.avgG)}) on \u226465% claims.`;
+            } else {
+                summaryEl.textContent = `Traders price ${belowCnt} of ${live.length} claims below Astra (${aboveCnt} above).`;
+            }
+        }
+    }
+
+    function computeTraderProfiles() {
+        const rawTraders = (state.data && state.data.traders) || [];
+        const hasFilter = state.sections.size > 0;
+        const active = [];
+        let openHumans = 0;
+        let openBots = 0;
+        let hiddenBots = 0;
+        let flatCount = 0;
+
+        for (const t of rawTraders) {
+            const secEntries = Object.entries(t.sec || {});
+            let yesCnt = 0;
+            let noCnt = 0;
+            let yesMtm = 0;
+            let noMtm = 0;
+            let yesQuad = 0;
+            let noQuad = 0;
+            let aiYes = 0;
+            let aiNo = 0;
+            let otherYes = 0;
+            let otherNo = 0;
+
+            for (const [sec, vals] of secEntries) {
+                if (hasFilter && !state.sections.has(sec)) continue;
+                const [yc, nc, ym, nm, yq, nq] = vals;
+                yesCnt += yc;
+                noCnt += nc;
+                yesMtm += ym;
+                noMtm += nm;
+                yesQuad += yq;
+                noQuad += nq;
+                if (sec === 'AI & Science') {
+                    aiYes += ym;
+                    aiNo += nm;
+                } else {
+                    otherYes += ym;
+                    otherNo += nm;
+                }
+            }
+
+            const openMkts = yesCnt + noCnt;
+            const totalMtm = yesMtm + noMtm;
+            if (openMkts === 0 || totalMtm < 0.5) {
+                if (!hasFilter) flatCount += 1;
+                continue;
+            }
+            if (t.bot && state.acctMode === 'humans') {
+                hiddenBots += 1;
+                continue;
+            }
+            if (t.bot) openBots += 1;
+            else openHumans += 1;
+
+            const dir = (yesMtm - noMtm) / totalMtm;
+            let faction = 'focused';
+            if (openMkts >= 3) {
+                if (dir <= -0.75) faction = 'skeptic';
+                else if (dir >= 0.35) faction = 'bull';
+                else faction = 'selective';
+            }
+            active.push({
+                idx: t.idx,
+                bot: Boolean(t.bot),
+                openMkts,
+                yesCnt,
+                noCnt,
+                yesMtm,
+                noMtm,
+                totalMtm,
+                yesQuad,
+                noQuad,
+                dir,
+                faction,
+                aiDir: (aiYes + aiNo) >= 0.5 ? (aiYes - aiNo) / (aiYes + aiNo) : null,
+                otherDir: (otherYes + otherNo) >= 0.5 ? (otherYes - otherNo) / (otherYes + otherNo) : null,
+            });
+        }
+
+        return { active, openHumans, openBots, hiddenBots, flatCount };
+    }
+
+    function traderTotalVoice(t, mode) {
+        if (mode === 'raw') return t.totalMtm;
+        if (mode === 'quad') return t.yesQuad + t.noQuad;
+        if (mode === 'equal') return 1.0;
+        return Math.log1p(t.totalMtm); // logVoice
+    }
+
+    function traderYesNoVoice(t, mode) {
+        if (mode === 'raw') return [t.yesMtm, t.noMtm];
+        if (mode === 'quad') return [t.yesQuad, t.noQuad];
+        const shareY = t.yesMtm / t.totalMtm;
+        const shareN = t.noMtm / t.totalMtm;
+        const v = mode === 'equal' ? 1.0 : Math.log1p(t.totalMtm);
+        return [v * shareY, v * shareN];
+    }
+
+    function renderWeightComparison(activeTraders) {
+        const tbody = document.getElementById('weight-tbody');
+        if (!tbody) return;
+        tbody.textContent = '';
+
+        if (!activeTraders.length) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 4;
+            td.className = 'empty-row';
+            td.textContent = 'No open positions in current filter.';
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+            return;
+        }
+
+        for (const wMeta of WEIGHT_META) {
+            let wy = 0;
+            let wn = 0;
+            for (const t of activeTraders) {
+                const [y, n] = traderYesNoVoice(t, wMeta.key);
+                wy += y;
+                wn += n;
+            }
+            const tot = wy + wn;
+            const yPct = tot > 0 ? (100 * wy) / tot : 0;
+            const nPct = tot > 0 ? (100 * wn) / tot : 0;
+
+            const tr = document.createElement('tr');
+            tr.className = 'row-clickable' + (state.weightMode === wMeta.key ? ' row-selected' : '');
+            tr.title = wMeta.title;
+            tr.addEventListener('click', () => {
+                state.weightMode = wMeta.key;
+                renderAll();
+            });
+
+            const tdName = document.createElement('td');
+            tdName.textContent = wMeta.label;
+            tr.appendChild(tdName);
+
+            const tdY = document.createElement('td');
+            tdY.className = 'num gap-pos';
+            tdY.textContent = `${yPct.toFixed(1)}%`;
+            tr.appendChild(tdY);
+
+            const tdN = document.createElement('td');
+            tdN.className = 'num gap-neg';
+            tdN.textContent = `${nPct.toFixed(1)}%`;
+            tr.appendChild(tdN);
+
+            const tdBar = document.createElement('td');
+            const bar = document.createElement('div');
+            bar.className = 'split-bar';
+            const segY = document.createElement('div');
+            segY.className = 'split-yes';
+            segY.style.width = `${yPct.toFixed(1)}%`;
+            const segN = document.createElement('div');
+            segN.className = 'split-no';
+            segN.style.width = `${nPct.toFixed(1)}%`;
+            bar.appendChild(segY);
+            bar.appendChild(segN);
+            tdBar.appendChild(bar);
+            tr.appendChild(tdBar);
+
+            tbody.appendChild(tr);
+        }
+    }
+
+    function renderFactionsTable(activeTraders) {
+        const tbody = document.getElementById('faction-tbody');
+        const wLbl = document.getElementById('faction-weight-label');
+        if (!tbody) return;
+
+        const activeWMeta = WEIGHT_META.find((m) => m.key === state.weightMode) || WEIGHT_META[2];
+        if (wLbl) wLbl.textContent = `Voice weighted by ${activeWMeta.label}`;
+        tbody.textContent = '';
+
+        if (!activeTraders.length) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 6;
+            td.className = 'empty-row';
+            td.textContent = 'No open positions in current filter.';
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+            return;
+        }
+
+        const totalVoice = activeTraders.reduce((acc, t) => acc + traderTotalVoice(t, state.weightMode), 0);
+
+        for (const fMeta of FACTION_META) {
+            const members = activeTraders.filter((t) => t.faction === fMeta.key);
+            const bots = members.filter((t) => t.bot).length;
+            const pos = members.reduce((acc, t) => acc + t.openMkts, 0);
+            const stake = members.reduce((acc, t) => acc + t.totalMtm, 0);
+            const yesStake = members.reduce((acc, t) => acc + t.yesMtm, 0);
+            const voice = members.reduce((acc, t) => acc + traderTotalVoice(t, state.weightMode), 0);
+            const yesPct = stake > 0 ? (100 * yesStake) / stake : null;
+            const voicePct = totalVoice > 0 ? (100 * voice) / totalVoice : 0;
+
+            const tr = document.createElement('tr');
+            tr.title = fMeta.desc;
+
+            const tdName = document.createElement('td');
+            const dot = document.createElement('span');
+            dot.className = 'faction-dot';
+            dot.style.background = fMeta.color;
+            tdName.appendChild(dot);
+            tdName.appendChild(document.createTextNode(fMeta.label));
+            tr.appendChild(tdName);
+
+            const tdAccts = document.createElement('td');
+            tdAccts.className = 'num';
+            tdAccts.textContent = String(members.length);
+            if (bots > 0) tdAccts.title = `${members.length - bots} humans, ${bots} bots`;
+            tr.appendChild(tdAccts);
+
+            const tdPos = document.createElement('td');
+            tdPos.className = 'num';
+            tdPos.textContent = String(pos);
+            tr.appendChild(tdPos);
+
+            const tdStake = document.createElement('td');
+            tdStake.className = 'num';
+            appendMana(tdStake, stake);
+            tr.appendChild(tdStake);
+
+            const tdYes = document.createElement('td');
+            tdYes.className = 'num ' + (yesPct === null ? 'cell-muted' : yesPct >= 55 ? 'gap-pos' : yesPct <= 45 ? 'gap-neg' : '');
+            tdYes.textContent = yesPct === null ? '\u2014' : `${yesPct.toFixed(0)}%`;
+            tr.appendChild(tdYes);
+
+            const tdVoice = document.createElement('td');
+            tdVoice.className = 'num';
+            tdVoice.textContent = `${voicePct.toFixed(0)}%`;
+            tr.appendChild(tdVoice);
+
+            tbody.appendChild(tr);
+        }
+    }
+
+    function renderTraderMap(activeTraders) {
+        const wrap = document.getElementById('trader-map-wrap');
+        const readout = document.getElementById('trader-map-readout');
+        if (!wrap) return;
+        wrap.textContent = '';
+
+        const defaultReadout =
+            'Horizontal position shows directional stance (100% NO to 100% YES); vertical position shows open markets traded (log scale); marker size scales with open stake.';
+        if (readout) {
+            readout.classList.remove('has-hover');
+            readout.textContent = defaultReadout;
+        }
+
+        if (!activeTraders.length) {
+            const empty = document.createElement('div');
+            empty.className = 'empty-row';
+            empty.textContent = 'No open traders match the current filter.';
+            wrap.appendChild(empty);
+            return;
+        }
+
+        const W = 1000;
+        const H = 230;
+        const PAD_L = 56;
+        const PAD_R = 26;
+        const PAD_T = 24;
+        const PAD_B = 30;
+        const plotW = W - PAD_L - PAD_R;
+        const plotH = H - PAD_T - PAD_B;
+
+        const xFor = (dir) => PAD_L + ((Math.max(-1, Math.min(1, dir)) + 1) / 2) * plotW;
+        const maxMkts = Math.max(89, ...activeTraders.map((t) => t.openMkts));
+        const logMax = Math.log10(maxMkts);
+        const yFor = (mkts) => PAD_T + plotH * (1 - Math.log10(Math.max(1, mkts)) / logMax);
+
+        const svg = svgEl('svg', {
+            class: 'trader-map-svg',
+            viewBox: `0 0 ${W} ${H}`,
+            role: 'img',
+            'aria-label': 'Anonymous trader map plotting directional stance versus number of open markets traded',
+        });
+
+        // Y-axis ticks (log scale)
+        for (const mTick of [1, 3, 10, 30, 89]) {
+            if (mTick > maxMkts) continue;
+            const y = yFor(mTick);
+            const isSplit = mTick === 3;
+            svg.appendChild(
+                svgEl('line', {
+                    x1: PAD_L,
+                    x2: W - PAD_R,
+                    y1: y.toFixed(1),
+                    y2: y.toFixed(1),
+                    stroke: isSplit ? '#cbd5e1' : '#eceff3',
+                    'stroke-width': 1,
+                    'stroke-dasharray': isSplit ? '4 3' : '',
+                })
+            );
+            const lbl = svgEl('text', { x: PAD_L - 8, y: (y + 3.5).toFixed(1), 'text-anchor': 'end', 'font-size': 10, fill: '#6b7280' });
+            lbl.textContent = `${mTick} mkt${mTick === 1 ? '' : 's'}`;
+            svg.appendChild(lbl);
+        }
+
+        // X-axis ticks & faction threshold lines
+        const xTicks = [
+            { v: -1, txt: '100% NO' },
+            { v: -0.75, txt: '', guide: true },
+            { v: -0.5, txt: '75% NO' },
+            { v: 0, txt: '50 / 50', zero: true },
+            { v: 0.35, txt: '', guide: true },
+            { v: 0.5, txt: '75% YES' },
+            { v: 1, txt: '100% YES' },
+        ];
+        for (const xt of xTicks) {
+            const x = xFor(xt.v);
+            svg.appendChild(
+                svgEl('line', {
+                    x1: x.toFixed(1),
+                    x2: x.toFixed(1),
+                    y1: PAD_T,
+                    y2: xt.guide ? yFor(3).toFixed(1) : (H - PAD_B),
+                    stroke: xt.zero ? '#cbd5e1' : xt.guide ? '#dbe2ea' : '#f3f5f8',
+                    'stroke-width': 1,
+                    'stroke-dasharray': xt.guide || xt.zero ? '3 3' : '',
+                })
+            );
+            if (xt.txt) {
+                const lbl = svgEl('text', {
+                    x: x.toFixed(1),
+                    y: H - 8,
+                    'text-anchor': xt.v === -1 ? 'start' : xt.v === 1 ? 'end' : 'middle',
+                    'font-size': 10,
+                    fill: xt.v < 0 ? '#991b1b' : xt.v > 0 ? '#0f766e' : '#6b7280',
+                });
+                lbl.textContent = xt.txt;
+                svg.appendChild(lbl);
+            }
+        }
+
+        // Subtle faction region labels placed cleanly above the top gridline (zero dot overlap)
+        const qLabels = [
+            { x: xFor(-0.88), y: 12, txt: 'Blanket Skeptics', fill: '#b91c1c' },
+            { x: xFor(-0.2), y: 12, txt: 'Selective Traders', fill: '#4338ca' },
+            { x: xFor(0.68), y: 12, txt: 'Astra Bulls', fill: '#0f766e' },
+        ];
+        for (const ql of qLabels) {
+            const tEl = svgEl('text', { x: ql.x.toFixed(1), y: ql.y, 'text-anchor': 'middle', 'font-size': 10, fill: ql.fill, 'fill-opacity': 0.8, 'font-weight': 600 });
+            tEl.textContent = ql.txt;
+            svg.appendChild(tEl);
+        }
+
+        const colorByFaction = Object.fromEntries(FACTION_META.map((f) => [f.key, f.color]));
+        const labelByFaction = Object.fromEntries(FACTION_META.map((f) => [f.key, f.label]));
+
+        // Draw small-stake traders first so high-stake traders remain clickable on top
+        const ordered = activeTraders.slice().sort((a, b) => a.totalMtm - b.totalMtm);
+        let leftStack = 0;
+        let rightStack = 0;
+        for (const t of ordered) {
+            // Inward beeswarm fan-out for stacked 1-2 market endpoints at +/-100%
+            let jx = 0;
+            let jy = 0;
+            if (t.openMkts <= 2 && t.dir <= -0.98) {
+                jx = 4 + (leftStack % 5) * 9.5;
+                jy = (Math.floor(leftStack / 5) - 0.5) * 9;
+                leftStack++;
+            } else if (t.openMkts <= 2 && t.dir >= 0.98) {
+                jx = -(4 + (rightStack % 5) * 9.5);
+                jy = (Math.floor(rightStack / 5) - 0.5) * 9;
+                rightStack++;
+            }
+            const cx = Math.max(PAD_L + 6, Math.min(W - PAD_R - 6, xFor(t.dir) + jx));
+            const cy = Math.max(PAD_T + 6, Math.min(H - PAD_B - 6, yFor(t.openMkts) + jy));
+            const r = Math.max(4.2, Math.min(11.5, 2.8 + Math.log1p(t.totalMtm) * 0.95));
+            const col = colorByFaction[t.faction] || '#64748b';
+
+            let shape;
+            if (t.bot) {
+                const pts = `${cx.toFixed(1)},${(cy - r).toFixed(1)} ${(cx + r).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + r).toFixed(1)} ${(cx - r).toFixed(1)},${cy.toFixed(1)}`;
+                shape = svgEl('polygon', {
+                    class: 'map-pt',
+                    points: pts,
+                    fill: '#ffffff',
+                    stroke: col,
+                    'stroke-width': 2.0,
+                });
+            } else {
+                shape = svgEl('circle', {
+                    class: 'map-pt',
+                    cx: cx.toFixed(1),
+                    cy: cy.toFixed(1),
+                    r: r.toFixed(1),
+                    fill: col,
+                    'fill-opacity': 0.78,
+                    stroke: '#ffffff',
+                    'stroke-width': 1.1,
+                });
+            }
+
+            const onEnter = () => {
+                if (!readout) return;
+                readout.classList.add('has-hover');
+                readout.textContent = '';
+                const kind = t.bot ? 'Bot account' : 'Human trader';
+                const yesPct = Math.round((100 * t.yesMtm) / t.totalMtm);
+                let domainNote = '';
+                if (t.aiDir !== null && t.otherDir !== null) {
+                    const aiY = Math.round(((t.aiDir + 1) / 2) * 100);
+                    const othY = Math.round(((t.otherDir + 1) / 2) * 100);
+                    domainNote = ` \u00b7 AI & Science ${aiY}% YES vs. other ${othY}% YES`;
+                }
+                readout.appendChild(
+                    document.createTextNode(
+                        `${kind} \u00b7 ${labelByFaction[t.faction]} \u00b7 ${t.openMkts} open (${t.yesCnt}Y / ${t.noCnt}N, ${yesPct}% YES) \u00b7 `
+                    )
+                );
+                appendMana(readout, t.totalMtm);
+                readout.appendChild(document.createTextNode(` open stake${domainNote}`));
+            };
+            const onLeave = () => {
+                if (!readout) return;
+                readout.classList.remove('has-hover');
+                readout.textContent = defaultReadout;
+            };
+            shape.addEventListener('mouseenter', onEnter);
+            shape.addEventListener('mouseleave', onLeave);
+            svg.appendChild(shape);
+        }
+
+        wrap.appendChild(svg);
+    }
+
+    function renderAnalysis(visibleAll) {
+        const scopeEl = document.getElementById('analysis-scope');
+        if (scopeEl) {
+            if (state.sections.size > 0) {
+                const names = Array.from(state.sections).sort((a, b) => a.localeCompare(b)).join(', ');
+                scopeEl.textContent = `Filtered to ${names} (${visibleAll.filter((it) => it.live).length} live markets). Category breakdown still lists all 8 categories.`;
+            } else {
+                const liveCount = state.data.items.filter((it) => it.live).length;
+                scopeEl.textContent = `Live aggregate breakdown across all ${liveCount} active markets and anonymous open positions.`;
+            }
+        }
+
+        document.querySelectorAll('.pill[data-acct-mode]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.acctMode === state.acctMode);
+        });
+        document.querySelectorAll('.pill[data-weight-mode]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.weightMode === state.weightMode);
+        });
+
+        renderCategoryBreakdown();
+        renderCalibrationChart(visibleAll);
+
+        const { active, openHumans, openBots, hiddenBots, flatCount } = computeTraderProfiles();
+        const covEl = document.getElementById('trader-coverage');
+        if (covEl) {
+            const parts = [];
+            if (state.acctMode === 'humans') {
+                parts.push(`${openHumans} open humans`);
+                if (hiddenBots > 0) parts.push(`${hiddenBots} bots hidden`);
+            } else {
+                parts.push(`${active.length} open traders (${openHumans} humans, ${openBots} bots)`);
+            }
+            if (flatCount > 0) parts.push(`${flatCount} closed/flat excluded`);
+            covEl.textContent = parts.join(' \u00b7 ');
+        }
+
+        renderWeightComparison(active);
+        renderFactionsTable(active);
+        renderTraderMap(active);
+    }
+
     function renderAll() {
         const visible = getVisibleItems();
         renderSummary(visible);
@@ -1184,6 +1945,7 @@
         renderSortHeaders();
         renderOverviewChart(visible);
         renderTable(visible);
+        renderAnalysis(visible);
     }
 
     function onHeaderClick(field) {
@@ -1217,6 +1979,24 @@
                 const mode = btn.dataset.chartMode;
                 if (mode !== 'price' && mode !== 'delta') return;
                 state.chartMode = mode;
+                renderAll();
+            });
+        });
+
+        document.querySelectorAll('.pill[data-acct-mode]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const mode = btn.dataset.acctMode;
+                if (mode !== 'all' && mode !== 'humans') return;
+                state.acctMode = mode;
+                renderAll();
+            });
+        });
+
+        document.querySelectorAll('.pill[data-weight-mode]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const mode = btn.dataset.weightMode;
+                if (!WEIGHT_META.some((w) => w.key === mode)) return;
+                state.weightMode = mode;
                 renderAll();
             });
         });

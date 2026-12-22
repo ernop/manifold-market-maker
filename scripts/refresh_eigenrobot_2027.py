@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import os
 import re
 import shutil
@@ -22,14 +23,14 @@ import time
 import unicodedata
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 API_BASE = 'https://api.manifold.markets/v0/'
 USER_AGENT = 'fuseki-eigenrobot-2027/1.0 (+https://fuseki.net/eigenrobot-2027/)'
 DEFAULT_MIN_INTERVAL_SEC = 0.35
 MAX_SPARKLINE_POINTS = 120
-CACHE_SCHEMA_VERSION = 2
+CACHE_SCHEMA_VERSION = 3
 HOUR_MS = 3_600_000
 
 
@@ -111,6 +112,12 @@ class ManifoldReader:
             cursor_after = int(last_ts)
         return all_bets
 
+    def fetch_user_meta(self, user_id: str) -> dict:
+        user = self.get_json(f'user/by-id/{quote(user_id, safe="")}')
+        if not isinstance(user, dict):
+            raise RuntimeError(f'Unexpected non-dict response from /v0/user/by-id/{user_id}')
+        return {'bot': bool(user.get('isBot'))}
+
 
 def extract_prob_points(bets: list[dict]) -> list[list[float | int]]:
     """Keep real probability transitions from raw Manifold bet records."""
@@ -132,22 +139,29 @@ def extract_prob_points(bets: list[dict]) -> list[list[float | int]]:
     return points
 
 
-def extract_traders_and_volume(bets: list[dict]) -> tuple[set[str], dict[int, float]]:
-    """Extract unique trader userIds and hourly mana volume buckets from real bets."""
+def extract_bet_metrics(bets: list[dict]) -> tuple[set[str], dict[int, float], dict[str, float]]:
+    """Extract unique trader userIds, hourly mana volume, and signed net YES-NO shares."""
     traders: set[str] = set()
     vol_by_hour: dict[int, float] = {}
+    net_shares: dict[str, float] = {}
     for bet in bets:
         if bet.get('isRedemption'):
             continue
         amt = abs(float(bet.get('amount') or 0.0))
         uid = bet.get('userId')
         if uid and amt > 0:
-            traders.add(str(uid))
+            uid_s = str(uid)
+            traders.add(uid_s)
+            sh = float(bet.get('shares') or 0.0)
+            outcome = bet.get('outcome')
+            if sh != 0.0 and outcome in ('YES', 'NO'):
+                sign = 1.0 if outcome == 'YES' else -1.0
+                net_shares[uid_s] = net_shares.get(uid_s, 0.0) + sign * sh
         ts = bet.get('createdTime')
         if ts is not None and amt > 0:
             bucket = (int(ts) // HOUR_MS) * HOUR_MS
             vol_by_hour[bucket] = vol_by_hour.get(bucket, 0.0) + amt
-    return traders, vol_by_hour
+    return traders, vol_by_hour, net_shares
 
 
 def downsample_sparkline(points: list[list[float | int]], max_points: int = MAX_SPARKLINE_POINTS) -> list[list[float | int]]:
@@ -222,11 +236,12 @@ def build_snapshot(
         if u:
             by_url[u.rstrip('/')] = m
 
-    # Upgrade cache cleanly when schema version changes so traders & hourly volume backfill once
+    # Upgrade cache cleanly when schema version changes so traders, shares & bot flags backfill once
     if bet_cache.get('_schema') == CACHE_SCHEMA_VERSION:
         updated_cache: dict = dict(bet_cache)
     else:
-        updated_cache = {'_schema': CACHE_SCHEMA_VERSION}
+        updated_cache = {'_schema': CACHE_SCHEMA_VERSION, '_users': {}}
+    users_cache: dict[str, dict] = dict(updated_cache.get('_users') or {})
 
     rows = []
     live_count = 0
@@ -237,8 +252,10 @@ def build_snapshot(
     gaps: list[float] = []
     abs_gaps: list[float] = []
     # Map opaque Manifold userIds to anonymous 0..N-1 indices for exact client-side
-    # deduplication under category filters without exposing any userIds in data.json.
+    # deduplication and faction analysis without exposing any userIds in data.json.
     trader_index_map: dict[str, int] = {}
+    # uid -> section -> [yesCnt, noCnt, yesMtm, noMtm, yesQuad, noQuad]
+    trader_sec_agg: dict[str, dict[str, list[float | int]]] = {}
 
     for item in catalog['items']:
         matched = by_norm_q.get(normalize_question(item['marketQuestion']))
@@ -317,11 +334,14 @@ def build_snapshot(
 
         cached_entry = updated_cache.get(market_id)
         if not isinstance(cached_entry, dict):
-            cached_entry = {'lastBetTime': None, 'points': [], 'traders': [], 'volBuckets': {}}
+            cached_entry = {'lastBetTime': None, 'points': [], 'traders': [], 'volBuckets': {}, 'userShares': {}}
         points: list[list[float | int]] = list(cached_entry.get('points') or [])
         trader_set: set[str] = set(cached_entry.get('traders') or [])
         vol_buckets: dict[int, float] = {
             int(k): float(v) for k, v in (cached_entry.get('volBuckets') or {}).items()
+        }
+        user_shares: dict[str, float] = {
+            str(k): float(v) for k, v in (cached_entry.get('userShares') or {}).items()
         }
         cached_last_bet = cached_entry.get('lastBetTime')
 
@@ -345,10 +365,12 @@ def build_snapshot(
                         last_ts = pt[0]
                     elif pt[0] == last_ts and points:
                         points[-1][1] = pt[1]
-            new_traders, new_vol = extract_traders_and_volume(new_bets)
+            new_traders, new_vol, new_shares = extract_bet_metrics(new_bets)
             trader_set.update(new_traders)
             for b_ms, amt in new_vol.items():
                 vol_buckets[b_ms] = vol_buckets.get(b_ms, 0.0) + amt
+            for uid_s, sh in new_shares.items():
+                user_shares[uid_s] = user_shares.get(uid_s, 0.0) + sh
             max_seen = last_bet_ms
             if new_bets:
                 max_seen = max(
@@ -360,6 +382,7 @@ def build_snapshot(
                 'points': points,
                 'traders': sorted(trader_set),
                 'volBuckets': {str(k): round(v, 2) for k, v in sorted(vol_buckets.items())},
+                'userShares': {k: round(v, 3) for k, v in sorted(user_shares.items()) if abs(v) >= 1e-4},
             }
         elif market_id not in updated_cache:
             updated_cache[market_id] = {
@@ -367,15 +390,36 @@ def build_snapshot(
                 'points': points,
                 'traders': sorted(trader_set),
                 'volBuckets': {str(k): round(v, 2) for k, v in sorted(vol_buckets.items())},
+                'userShares': {k: round(v, 3) for k, v in sorted(user_shares.items()) if abs(v) >= 1e-4},
             }
 
         trader_indices: list[int] = []
+        p_frac = prob_pct / 100.0
+        sec_name = item['section']
         for uid in sorted(trader_set):
             idx = trader_index_map.get(uid)
             if idx is None:
                 idx = len(trader_index_map)
                 trader_index_map[uid] = idx
             trader_indices.append(idx)
+            sh = user_shares.get(uid, 0.0)
+            if abs(sh) >= 0.5:
+                mtm = (sh * 0.5) if is_resolved else (sh * p_frac if sh > 0 else sh * (1.0 - p_frac))
+                abs_mtm = abs(mtm)
+                if abs_mtm >= 0.5:
+                    sec_map = trader_sec_agg.setdefault(uid, {})
+                    acc = sec_map.get(sec_name)
+                    if acc is None:
+                        acc = [0, 0, 0.0, 0.0, 0.0, 0.0]
+                        sec_map[sec_name] = acc
+                    if mtm > 0:
+                        acc[0] += 1
+                        acc[2] += abs_mtm
+                        acc[4] += math.sqrt(abs_mtm)
+                    else:
+                        acc[1] += 1
+                        acc[3] += abs_mtm
+                        acc[5] += math.sqrt(abs_mtm)
 
         vol_series = [[b_ms, round(amt, 1)] for b_ms, amt in sorted(vol_buckets.items()) if amt >= 0.1]
         sparkline = build_sparkline(created_ms, float(item['astraInitial']), points, prob_pct, now)
@@ -404,6 +448,38 @@ def build_snapshot(
             'volSeries': vol_series,
         })
 
+    # Fetch bot flags once per newly seen userId and emit strictly anonymous trader profiles
+    for uid in trader_index_map:
+        if uid not in users_cache and reader is not None:
+            users_cache[uid] = reader.fetch_user_meta(uid)
+    updated_cache['_users'] = users_cache
+
+    trader_profiles = []
+    open_humans = 0
+    open_bots = 0
+    flat_traders = 0
+    for uid, idx in sorted(trader_index_map.items(), key=lambda kv: kv[1]):
+        is_bot = bool((users_cache.get(uid) or {}).get('bot'))
+        sec_map = trader_sec_agg.get(uid) or {}
+        sec_compact = {
+            sec: [int(v[0]), int(v[1]), round(float(v[2]), 1), round(float(v[3]), 1), round(float(v[4]), 2), round(float(v[5]), 2)]
+            for sec, v in sorted(sec_map.items())
+        }
+        open_mkts = sum(int(v[0]) + int(v[1]) for v in sec_compact.values())
+        if open_mkts > 0:
+            if is_bot:
+                open_bots += 1
+            else:
+                open_humans += 1
+        else:
+            flat_traders += 1
+        trader_profiles.append({
+            'idx': idx,
+            'bot': is_bot,
+            'openMkts': open_mkts,
+            'sec': sec_compact,
+        })
+
     snapshot = {
         'generatedAt': datetime.datetime.fromtimestamp(now / 1000.0, datetime.timezone.utc).isoformat(),
         'generatedAtMs': now,
@@ -416,6 +492,10 @@ def build_snapshot(
             'totalCount': len(catalog['items']),
             'tradedCount': traded_count,
             'uniqueTraders': len(trader_index_map),
+            'openTraders': open_humans + open_bots,
+            'openHumans': open_humans,
+            'openBots': open_bots,
+            'flatTraders': flat_traders,
             'sumTraders': sum_traders,
             'totalVolume': round(total_volume, 1),
             'totalLiquidity': round(total_liquidity, 1),
@@ -423,6 +503,7 @@ def build_snapshot(
             'avgAbsGap': round(sum(abs_gaps) / len(abs_gaps), 1) if abs_gaps else None,
         },
         'items': rows,
+        'traders': trader_profiles,
     }
     return snapshot, updated_cache
 

@@ -12,9 +12,11 @@ import refresh_eigenrobot_2027 as ref  # noqa: E402
 
 
 class FakeReader:
-    def __init__(self, bets_by_id: dict[str, list[dict]]):
+    def __init__(self, bets_by_id: dict[str, list[dict]], user_meta: dict[str, dict] | None = None):
         self.bets_by_id = bets_by_id
+        self.user_meta = user_meta or {}
         self.calls: list[tuple[str, int | None]] = []
+        self.user_calls: list[str] = []
 
     def fetch_bets_since(self, contract_id: str, after_time_ms: int | None = None) -> list[dict]:
         self.calls.append((contract_id, after_time_ms))
@@ -22,6 +24,10 @@ class FakeReader:
         if after_time_ms is None:
             return list(bets)
         return [b for b in bets if int(b['createdTime']) > int(after_time_ms)]
+
+    def fetch_user_meta(self, user_id: str) -> dict:
+        self.user_calls.append(user_id)
+        return dict(self.user_meta.get(user_id, {'bot': False}))
 
 
 class EigenrobotPageTests(unittest.TestCase):
@@ -50,8 +56,8 @@ class EigenrobotPageTests(unittest.TestCase):
         scripts = re.findall(r'<script([^>]*)>(.*?)</script>', html, flags=re.S | re.I)
         self.assertEqual(len(scripts), 1)
         attrs, body = scripts[0]
-        self.assertIn('src="app.js?v=4"', attrs)
-        self.assertIn('href="app.css?v=3"', html)
+        self.assertIn('src="app.js?v=5"', attrs)
+        self.assertIn('href="app.css?v=5"', html)
         self.assertEqual(body.strip(), '')
         # Published (indexable), using Fuseki's exact Vollkorn font stylesheet only
         self.assertNotIn('noindex', html.lower())
@@ -62,7 +68,7 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertIn('the creator of fuseki.net', html)
         self.assertNotIn('ernest', html.lower())
         self.assertNotIn('ernie', html.lower())
-        # Summary strip & column copy requirements
+        # Summary strip, table & bottom analytics copy requirements
         self.assertNotIn('Live markets', html)
         self.assertIn('Total unique traders', html)
         self.assertIn('id="stat-positions"', html)
@@ -70,6 +76,12 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertIn('Market history', html)
         self.assertIn('id="overview-chart-wrap"', html)
         self.assertIn('id="active-filters"', html)
+        self.assertIn('id="analysis-section"', html)
+        self.assertIn('id="cat-breakdown-tbody"', html)
+        self.assertIn('id="calibration-chart-wrap"', html)
+        self.assertIn('id="weight-tbody"', html)
+        self.assertIn('id="faction-tbody"', html)
+        self.assertIn('id="trader-map-wrap"', html)
         # No "pp" terminology; plain "%" only
         self.assertNotIn(' pp', js)
         self.assertNotIn(' pp', html)
@@ -92,17 +104,18 @@ class EigenrobotPageTests(unittest.TestCase):
         ]
         self.assertEqual(ref.extract_prob_points(bets), [[2000, 69.4]])
 
-    def test_extract_traders_and_volume_skips_redemptions_and_buckets_hours(self):
+    def test_extract_bet_metrics_skips_redemptions_and_tracks_net_shares(self):
         h0 = 1_700_000 * ref.HOUR_MS
         bets = [
-            {'createdTime': h0 + 1000, 'userId': 'u1', 'amount': 50.0},
-            {'createdTime': h0 + 2000, 'userId': 'u1', 'amount': -25.0},
-            {'createdTime': h0 + 3000, 'userId': 'u2', 'amount': 100.0, 'isRedemption': True},
-            {'createdTime': h0 + ref.HOUR_MS + 500, 'userId': 'u3', 'amount': 12.5},
+            {'createdTime': h0 + 1000, 'userId': 'u1', 'amount': 50.0, 'outcome': 'YES', 'shares': 80.0},
+            {'createdTime': h0 + 2000, 'userId': 'u1', 'amount': -25.0, 'outcome': 'YES', 'shares': -30.0},
+            {'createdTime': h0 + 3000, 'userId': 'u2', 'amount': 100.0, 'outcome': 'YES', 'shares': 100.0, 'isRedemption': True},
+            {'createdTime': h0 + ref.HOUR_MS + 500, 'userId': 'u3', 'amount': 12.5, 'outcome': 'NO', 'shares': 40.0},
         ]
-        traders, vol = ref.extract_traders_and_volume(bets)
+        traders, vol, net_shares = ref.extract_bet_metrics(bets)
         self.assertEqual(traders, {'u1', 'u3'})
         self.assertEqual(vol, {h0: 75.0, h0 + ref.HOUR_MS: 12.5})
+        self.assertEqual(net_shares, {'u1': 50.0, 'u3': -40.0})
 
     def test_downsample_sparkline_preserves_endpoints_and_extrema(self):
         pts = [[i * 1000, float((i * 17) % 100)] for i in range(400)]
@@ -116,7 +129,7 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertIn(0.5, vals)
         self.assertIn(99.5, vals)
 
-    def test_build_snapshot_computes_gaps_dedup_traders_and_caches_incrementally(self):
+    def test_build_snapshot_computes_gaps_dedup_traders_factions_and_caches_incrementally(self):
         h0 = 100 * ref.HOUR_MS
         mini_catalog = {
             **self.catalog,
@@ -129,11 +142,11 @@ class EigenrobotPageTests(unittest.TestCase):
                 'url': 'https://manifold.markets/Ernie/s1',
                 'question': mini_catalog['items'][0]['marketQuestion'],
                 'probability': 0.694,
-                'uniqueBettorCount': 2,
-                'volume': 120.0,
+                'uniqueBettorCount': 3,
+                'volume': 160.0,
                 'totalLiquidity': 1000,
                 'createdTime': h0,
-                'lastBetTime': h0 + 2000,
+                'lastBetTime': h0 + 2500,
                 'isResolved': False,
             },
             {
@@ -151,23 +164,44 @@ class EigenrobotPageTests(unittest.TestCase):
                 'resolution': 'NO',
             },
         ]
-        reader = FakeReader({
-            'm1': [
-                {'createdTime': h0 + 1500, 'userId': 'u1', 'amount': 50.0, 'probBefore': 0.80, 'probAfter': 0.74},
-                {'createdTime': h0 + 2000, 'userId': 'u2', 'amount': 70.0, 'probBefore': 0.74, 'probAfter': 0.694},
-                {'createdTime': h0 + 2100, 'userId': 'u9', 'amount': 10.0, 'isRedemption': True},
-            ],
-            'm2': [
-                {'createdTime': h0 + ref.HOUR_MS + 500, 'userId': 'u1', 'amount': 40.0, 'probBefore': 0.95, 'probAfter': 0.90},
-            ],
-        })
+        reader = FakeReader(
+            {
+                'm1': [
+                    {'createdTime': h0 + 1500, 'userId': 'u1', 'amount': 50.0, 'outcome': 'NO', 'shares': 150.0, 'probBefore': 0.80, 'probAfter': 0.74},
+                    {'createdTime': h0 + 2000, 'userId': 'u2', 'amount': 70.0, 'outcome': 'YES', 'shares': 100.0, 'probBefore': 0.74, 'probAfter': 0.694},
+                    # u3 opens and fully closes back to 0 shares -> flat account excluded from open factions
+                    {'createdTime': h0 + 2200, 'userId': 'u3', 'amount': 20.0, 'outcome': 'YES', 'shares': 28.0},
+                    {'createdTime': h0 + 2500, 'userId': 'u3', 'amount': -20.0, 'outcome': 'YES', 'shares': -28.0},
+                    {'createdTime': h0 + 2600, 'userId': 'u9', 'amount': 10.0, 'outcome': 'YES', 'shares': 10.0, 'isRedemption': True},
+                ],
+                'm2': [
+                    {'createdTime': h0 + ref.HOUR_MS + 500, 'userId': 'u1', 'amount': 40.0, 'outcome': 'NO', 'shares': 80.0, 'probBefore': 0.95, 'probAfter': 0.90},
+                ],
+            },
+            user_meta={'u1': {'bot': False}, 'u2': {'bot': True}, 'u3': {'bot': False}},
+        )
         snap1, cache1 = ref.build_snapshot(mini_catalog, live_markets, {}, reader, now_ms=h0 + ref.HOUR_MS + 5000)
         self.assertEqual(snap1['summary']['liveCount'], 2)
         self.assertEqual(snap1['summary']['totalCount'], 3)
-        # u1 traded in both m1 and m2 -> 2 unique traders across 3 market entries
-        self.assertEqual(snap1['summary']['uniqueTraders'], 2)
-        self.assertEqual(snap1['summary']['sumTraders'], 3)
+        self.assertEqual(snap1['summary']['uniqueTraders'], 3)
+        self.assertEqual(snap1['summary']['openTraders'], 2)
+        self.assertEqual(snap1['summary']['openHumans'], 1)
+        self.assertEqual(snap1['summary']['openBots'], 1)
+        self.assertEqual(snap1['summary']['flatTraders'], 1)
+        self.assertEqual(snap1['summary']['sumTraders'], 4)
         self.assertEqual(reader.calls, [('m1', None), ('m2', None)])
+        self.assertEqual(set(reader.user_calls), {'u1', 'u2', 'u3'})
+
+        # Anonymous trader profiles contain bot flag & category open positions without leaking raw userIds
+        self.assertEqual(len(snap1['traders']), 3)
+        self.assertNotIn('u1', json.dumps(snap1))
+        self.assertNotIn('u2', json.dumps(snap1))
+        self.assertNotIn('u3', json.dumps(snap1))
+        open_profiles = [t for t in snap1['traders'] if t['openMkts'] > 0]
+        self.assertEqual(len(open_profiles), 2)
+        bot_profiles = [t for t in open_profiles if t['bot']]
+        self.assertEqual(len(bot_profiles), 1)
+        self.assertEqual(bot_profiles[0]['openMkts'], 1)
 
         r1, r2, r3 = snap1['items']
         self.assertTrue(r1['live'])
@@ -175,11 +209,7 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertEqual(r1['absGap'], 10.6)
         self.assertEqual(r1['sparkline'][0], [h0, 80.0])
         self.assertEqual(r1['sparkline'][-1], [h0 + ref.HOUR_MS + 5000, 69.4])
-        self.assertEqual(r1['volSeries'], [[h0, 120.0]])
-        # Anonymous integer indices share u1 between r1 and r2 without leaking raw userIds
-        self.assertEqual(len(set(r1['traderIdx']) | set(r2['traderIdx'])), 2)
-        self.assertEqual(len(set(r1['traderIdx']) & set(r2['traderIdx'])), 1)
-        self.assertNotIn('u1', json.dumps(snap1))
+        self.assertEqual(r1['volSeries'], [[h0, 160.0]])
         # Resolved NO overrides probability to 0.0 -> gap = 0 - 95 = -95.0
         self.assertEqual(r2['probability'], 0.0)
         self.assertEqual(r2['gap'], -95.0)
@@ -190,13 +220,15 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertEqual(r3['traderIdx'], [])
         self.assertEqual(r3['volSeries'], [])
 
-        # Second run with unchanged lastBetTime makes ZERO bet fetches and preserves uniqueTraders
+        # Second run with unchanged lastBetTime makes ZERO bet fetches AND ZERO user-meta fetches
         reader2 = FakeReader({})
         snap2, _ = ref.build_snapshot(mini_catalog, live_markets, cache1, reader2, now_ms=h0 + ref.HOUR_MS + 6000)
         self.assertEqual(reader2.calls, [])
-        self.assertEqual(snap2['summary']['uniqueTraders'], 2)
+        self.assertEqual(reader2.user_calls, [])
+        self.assertEqual(snap2['summary']['uniqueTraders'], 3)
+        self.assertEqual(snap2['summary']['openTraders'], 2)
         self.assertEqual(snap2['items'][0]['moveCount'], 2)
-        self.assertEqual(snap2['items'][0]['volSeries'], [[h0, 120.0]])
+        self.assertEqual(snap2['items'][0]['volSeries'], [[h0, 160.0]])
 
 
 if __name__ == '__main__':

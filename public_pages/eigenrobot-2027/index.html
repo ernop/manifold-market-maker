@@ -19,8 +19,8 @@
     <meta name="twitter:image" content="https://fuseki.net/eigenrobot-2027/preview.png" />
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
     <link href="https://fonts.googleapis.com/css?family=Vollkorn&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="app.css?v=3" />
-    <script src="app.js?v=4" defer></script>
+    <link rel="stylesheet" href="app.css?v=5" />
+    <script src="app.js?v=5" defer></script>
 </head>
 <body class="static-article">
     <div class="ai-disclosure" role="note">
@@ -152,6 +152,152 @@
             Market history sparklines show Manifold probability over time against Astra&#8217;s dashed amber value (0%&#8211;100% scale). Selecting a category filters both the chart and table.
             <span id="coverage-note"></span>
         </p>
+
+        <section class="analysis-section" id="analysis-section" aria-label="Aggregate patterns and trader factions">
+            <header class="analysis-header">
+                <h2 class="analysis-heading">Patterns &amp; Trader Factions</h2>
+                <p class="analysis-sub" id="analysis-scope">Live aggregate breakdown across all active markets and anonymous open positions.</p>
+            </header>
+
+            <div class="analysis-grid">
+                <article class="analysis-card">
+                    <div class="card-head">
+                        <h3 class="panel-title">Disagreement by category</h3>
+                        <span class="panel-meta">Sorted by Market &#8722; Astra</span>
+                    </div>
+                    <div class="mini-table-scroll">
+                        <table class="mini-table cat-table" aria-label="Category breakdown of Market versus Astra">
+                            <colgroup>
+                                <col class="c-cat" />
+                                <col class="c-n" />
+                                <col class="c-pct" />
+                                <col class="c-pct" />
+                                <col class="c-gap" />
+                                <col class="c-vol" />
+                            </colgroup>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Category</th>
+                                    <th class="num" scope="col">Mkts</th>
+                                    <th class="num" scope="col">Astra</th>
+                                    <th class="num" scope="col">Market</th>
+                                    <th class="num" scope="col">Avg gap</th>
+                                    <th class="num" scope="col">Volume</th>
+                                </tr>
+                            </thead>
+                            <tbody id="cat-breakdown-tbody"></tbody>
+                        </table>
+                    </div>
+                </article>
+
+                <article class="analysis-card">
+                    <div class="card-head">
+                        <h3 class="panel-title">Astra confidence vs. market price</h3>
+                        <span class="panel-meta">Dashed line = exact agreement</span>
+                    </div>
+                    <div class="cal-readout" id="cal-readout">Each dot is one live market (larger = higher volume); dark curve shows bucket averages.</div>
+                    <div class="chart-box" id="calibration-chart-wrap"></div>
+                    <p class="card-note" id="calibration-summary"></p>
+                </article>
+            </div>
+
+            <div class="trader-controls" aria-label="Trader weighting and account filter">
+                <div class="control-group" role="group" aria-label="Account filter">
+                    <span class="control-label">Accounts</span>
+                    <button type="button" class="pill pill-sm active" data-acct-mode="all">All (incl. bots)</button>
+                    <button type="button" class="pill pill-sm" data-acct-mode="humans">Humans only</button>
+                </div>
+                <div class="control-group" role="group" aria-label="Voice weighting">
+                    <span class="control-label">Weighting</span>
+                    <button type="button" class="pill pill-sm active" data-weight-mode="logVoice">Log-voice</button>
+                    <button type="button" class="pill pill-sm" data-weight-mode="equal">Equal per trader</button>
+                    <button type="button" class="pill pill-sm" data-weight-mode="quad">Quadratic &#8730;M</button>
+                    <button type="button" class="pill pill-sm" data-weight-mode="raw">Raw stake</button>
+                </div>
+                <span class="trader-coverage" id="trader-coverage"></span>
+            </div>
+
+            <div class="analysis-grid">
+                <article class="analysis-card">
+                    <div class="card-head">
+                        <h3 class="panel-title">How weighting shifts the crowd</h3>
+                        <span class="panel-meta">Open mark-to-market positions</span>
+                    </div>
+                    <div class="mini-table-scroll">
+                        <table class="mini-table weight-table" aria-label="YES versus NO lean under four weighting rules">
+                            <colgroup>
+                                <col class="w-name" />
+                                <col class="w-pct" />
+                                <col class="w-pct" />
+                                <col class="w-bar" />
+                            </colgroup>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Weighting rule</th>
+                                    <th class="num" scope="col">YES</th>
+                                    <th class="num" scope="col">NO</th>
+                                    <th scope="col">Split</th>
+                                </tr>
+                            </thead>
+                            <tbody id="weight-tbody"></tbody>
+                        </table>
+                    </div>
+                    <p class="card-note">
+                        Self-normalized rules (Log-voice and Equal per trader) allocate each trader&#8217;s voice by the share of their own series stake on each market, so committing 10 of 10 mana carries the same relative conviction as 1,000 of 1,000 without relying on Manifold&#8217;s uninvested cash balance (which omits open portfolio value elsewhere).
+                    </p>
+                </article>
+
+                <article class="analysis-card">
+                    <div class="card-head">
+                        <h3 class="panel-title">Trader factions</h3>
+                        <span class="panel-meta" id="faction-weight-label">Weighted by Log-voice</span>
+                    </div>
+                    <div class="mini-table-scroll">
+                        <table class="mini-table faction-table" aria-label="Anonymous trader factions">
+                            <colgroup>
+                                <col class="f-name" />
+                                <col class="f-n" />
+                                <col class="f-pos" />
+                                <col class="f-stake" />
+                                <col class="f-yes" />
+                                <col class="f-voice" />
+                            </colgroup>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Faction</th>
+                                    <th class="num" scope="col">Accts</th>
+                                    <th class="num" scope="col">Open</th>
+                                    <th class="num" scope="col">Stake</th>
+                                    <th class="num" scope="col">YES %</th>
+                                    <th class="num" scope="col">Voice</th>
+                                </tr>
+                            </thead>
+                            <tbody id="faction-tbody"></tbody>
+                        </table>
+                    </div>
+                    <p class="card-note">
+                        Grouped from open net shares across active markets: Blanket Skeptics (&#8805;3 markets, &#8805;88% NO), Selective Traders (&#8805;3 markets, mixed sides), Astra Bulls (&#8805;3 markets, &#8805;68% YES), and Focused Bettors (1&#8211;2 markets). All accounts remain anonymous.
+                    </p>
+                </article>
+            </div>
+
+            <article class="analysis-card analysis-card-wide">
+                <div class="card-head">
+                    <h3 class="panel-title">Anonymous trader map</h3>
+                    <span class="overview-legend" aria-hidden="true">
+                        <span class="leg-item"><span class="leg-circle leg-skeptic"></span>Blanket Skeptics</span>
+                        <span class="leg-item"><span class="leg-circle leg-selective"></span>Selective</span>
+                        <span class="leg-item"><span class="leg-circle leg-bull"></span>Astra Bulls</span>
+                        <span class="leg-item"><span class="leg-circle leg-focused"></span>Focused (1&#8211;2)</span>
+                        <span class="leg-item"><span class="leg-diamond-hollow"></span>Bot account</span>
+                    </span>
+                </div>
+                <div class="cal-readout" id="trader-map-readout">
+                    Horizontal position shows directional stance (100% NO to 100% YES); vertical position shows open markets traded (log scale); marker size scales with open stake.
+                </div>
+                <div class="overview-chart-wrap" id="trader-map-wrap"></div>
+            </article>
+        </section>
     </main>
 
     <footer class="page-wrap site-footer">

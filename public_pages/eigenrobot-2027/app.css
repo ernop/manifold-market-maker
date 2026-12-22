@@ -678,6 +678,261 @@ main.page-wrap {
     color: var(--muted);
 }
 
+/* Aggregate patterns & trader factions section */
+.analysis-section {
+    margin-top: 28px;
+    padding-top: 20px;
+    border-top: 1px solid var(--fuseki-rule);
+}
+
+.analysis-header {
+    margin-bottom: 14px;
+}
+
+.analysis-heading {
+    font-family: var(--font-serif);
+    font-size: 1.48rem;
+    font-weight: normal;
+    margin: 0 0 3px;
+    color: var(--ink);
+}
+
+.analysis-sub {
+    margin: 0;
+    font-size: 0.88rem;
+    color: var(--muted);
+}
+
+.analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+.analysis-card {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 12px 14px;
+    background: var(--bg);
+    min-width: 0;
+}
+
+.analysis-card-wide {
+    margin-bottom: 8px;
+}
+
+.card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin-bottom: 8px;
+}
+
+.panel-title {
+    font-family: var(--font-serif);
+    font-size: 1.08rem;
+    font-weight: normal;
+    margin: 0;
+    color: var(--ink);
+}
+
+.panel-meta {
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.cal-readout {
+    min-height: 1.4em;
+    margin-bottom: 6px;
+    font-size: 0.81rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.cal-readout.has-hover {
+    color: var(--ink);
+}
+
+.chart-box {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.cal-svg {
+    display: block;
+    width: 100%;
+    min-width: 340px;
+    height: auto;
+    user-select: none;
+}
+
+.trader-map-svg {
+    display: block;
+    width: 100%;
+    min-width: 600px;
+    height: auto;
+    user-select: none;
+}
+
+.card-note {
+    margin: 8px 0 0;
+    font-size: 0.79rem;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.trader-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 9px 12px;
+    margin-bottom: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border-soft);
+    border-radius: 5px;
+}
+
+.trader-coverage {
+    font-size: 0.8rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.mini-table-scroll {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.mini-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 0.84rem;
+    line-height: 1.38;
+}
+
+.cat-table { min-width: 450px; }
+.c-cat { width: auto; }
+.c-n { width: 42px; }
+.c-pct { width: 58px; }
+.c-gap { width: 72px; }
+.c-vol { width: 76px; }
+
+.weight-table { min-width: 400px; }
+.w-name { width: auto; }
+.w-pct { width: 56px; }
+.w-bar { width: 118px; }
+
+.faction-table { min-width: 455px; }
+.f-name { width: auto; }
+.f-n { width: 46px; }
+.f-pos { width: 46px; }
+.f-stake { width: 74px; }
+.f-yes { width: 56px; }
+.f-voice { width: 56px; }
+
+.mini-table th,
+.mini-table td {
+    padding: 6px 6px;
+    border-bottom: 1px solid var(--border-soft);
+    vertical-align: top;
+    font-variant-numeric: tabular-nums;
+}
+
+.mini-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.mini-table thead th {
+    background: var(--surface);
+    border-bottom: 1px solid #cfd6de;
+    color: var(--muted);
+    font-size: 0.71rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.mini-table th.num,
+.mini-table td.num {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.mini-table tbody tr.row-selected {
+    background: #eef2ff;
+}
+
+.mini-table tbody tr.row-clickable {
+    cursor: pointer;
+}
+
+.mini-table tbody tr.row-clickable:hover {
+    background: #f5f7ff;
+}
+
+.split-bar {
+    display: flex;
+    width: 100%;
+    height: 11px;
+    margin-top: 3px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: #eef1f5;
+}
+
+.split-yes {
+    background: var(--mm-teal);
+    height: 100%;
+}
+
+.split-no {
+    background: var(--mm-no);
+    opacity: 0.78;
+    height: 100%;
+}
+
+.faction-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 6px;
+    vertical-align: 0;
+}
+
+.leg-circle {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.leg-skeptic { background: var(--mm-no); }
+.leg-selective { background: var(--mm-indigo); }
+.leg-bull { background: var(--mm-teal); }
+.leg-focused { background: #64748b; }
+
+.leg-diamond-hollow {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid #475569;
+    background: #ffffff;
+    transform: rotate(45deg);
+}
+
+.map-pt {
+    cursor: pointer;
+}
+
 /* Match fuseki.net centered footer */
 .site-footer {
     margin-top: 2.5em;
@@ -692,6 +947,12 @@ main.page-wrap {
 .site-footer .sep {
     margin: 0 6px;
     color: #c2c9d1;
+}
+
+@media (max-width: 920px) {
+    .analysis-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 @media (max-width: 720px) {
