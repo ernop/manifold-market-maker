@@ -48,6 +48,8 @@ async function check(browser) {
     const changes = live.map(it => Math.abs(it.probability - it.sparkline[0][1]));
     const biggest = live[changes.indexOf(Math.max(...changes))];
     assert.equal(await find('.mover-main a').first().textContent(), biggest.displayTitle);
+    assert.match(await find('.mover-delta').first().textContent(), /%$/);
+    assert.doesNotMatch(await find('main').innerText(), /\bpts\b/);
     await find('[data-rail-tab="categories"]').click();
     assert.deepEqual(await find('.rail-cat-table tr td:nth-child(3)').allTextContents(),
         await find('#cat-breakdown-tbody .cell-gap').allTextContents());
@@ -66,7 +68,8 @@ async function check(browser) {
     const byTitle = new Map(live.map(it => [it.displayTitle, it]));
     for (const row of original) {
         const it = byTitle.get(row.title);
-        assert.equal(row.comparison, (it.gap > 0 ? 'Hype ' : 'Doubt ') + Math.abs(it.gap).toFixed(1) + ' pts');
+        const sign = it.gap > 0 ? '+' : it.gap < 0 ? '−' : '';
+        assert.equal(row.comparison, sign + Math.abs(it.gap) + '%');
     }
     for (const range of ['24h', '7d', '30d', 'all']) {
         await find(`[data-range="${range}"]`).click();
@@ -107,6 +110,7 @@ async function check(browser) {
     });
     await page.mouse.move(pt.x, pt.y);
     assert.equal(await text('#overview-chart-wrap .chart-tooltip strong'), longest.displayTitle);
+    assert.match(await text('#overview-chart-wrap .chart-tooltip'), / · (?:[+−]\d+(?:\.\d+)?|0)%$/);
     await page.mouse.move(1, 1);
     await page.touchscreen.tap(pt.x, pt.y);
     assert(await find('#overview-chart-wrap .chart-tooltip').isVisible());
@@ -138,6 +142,11 @@ async function check(browser) {
             return chart.querySelector('svg').viewBox.baseVal.width === Math.max(280, chart.clientWidth - 20);
         });
         assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+        for (const name of ['astra', 'market', 'gap']) {
+            const header = find(`th.col-cell-${name}`);
+            assert(await header.isVisible());
+            assert(await header.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${name} header at ${width}px`);
+        }
         assert(await find('.mover-main').evaluateAll(els => els.every(el =>
             el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)));
         assert(await find('.cat-table .cell-gap').first().evaluate(el =>
@@ -166,7 +175,7 @@ async function check(browser) {
         const color = await cell.evaluate(el => getComputedStyle(el).color);
         const dotColor = await find(`.cal-svg [data-id="${it.id}"]`).evaluate(el => getComputedStyle(el).fill);
         assert.equal(color, dotColor);
-        assert.match(await cell.textContent(), it.gap > 0 ? /^Hype / : /^Doubt /);
+        assert.equal(await cell.textContent(), it === tie ? '0%' : it === higher ? '+0.1%' : '−0.1%');
     }
     await find('[data-status="open"]').click();
     assert.equal(await find('#stat-resolved').isVisible(), false);

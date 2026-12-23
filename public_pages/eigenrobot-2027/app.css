@@ -760,7 +760,7 @@ main.page-wrap {
 .col-sec { width: 126px; }
 .col-astra { width: 68px; }
 .col-market { width: 76px; }
-.col-gap { width: 119px; }
+.col-gap { width: 106px; }
 .col-chg { width: 70px; }
 .col-spark { width: 140px; }
 .col-traders { width: 82px; }
@@ -1389,20 +1389,18 @@ tr.row-selected .weight-radio {
     .mobile-col-toggle {
         display: inline-flex;
     }
-    /* Compact mobile table mode: zero horizontal scroll (Pin, Claim, Market, Doubt/Hype) */
+    /* The two source probabilities stay next to their signed difference. */
     .markets-table.mobile-compact {
         min-width: 0;
         width: 100%;
     }
     .markets-table.mobile-compact col.col-sec,
-    .markets-table.mobile-compact col.col-astra,
     .markets-table.mobile-compact col.col-chg,
     .markets-table.mobile-compact col.col-spark,
     .markets-table.mobile-compact col.col-traders,
     .markets-table.mobile-compact col.col-volume,
     .markets-table.mobile-compact col.col-last,
     .markets-table.mobile-compact .col-cell-sec,
-    .markets-table.mobile-compact .col-cell-astra,
     .markets-table.mobile-compact .col-cell-chg,
     .markets-table.mobile-compact .col-cell-spark,
     .markets-table.mobile-compact .col-cell-traders,
@@ -1410,9 +1408,11 @@ tr.row-selected .weight-radio {
     .markets-table.mobile-compact .col-cell-last {
         display: none;
     }
-    .markets-table.mobile-compact .col-pin { width: 28px; }
+    .markets-table.mobile-compact .col-pin { width: 24px; }
+    .markets-table.mobile-compact .col-astra { width: 50px; }
     .markets-table.mobile-compact .col-market { width: 60px; }
-    .markets-table.mobile-compact .col-gap { width: 104px; }
+    .markets-table.mobile-compact .col-gap { width: 62px; }
+    .markets-table.mobile-compact th.col-cell-gap { white-space: normal; }
     .markets-table.mobile-compact td, .markets-table.mobile-compact th {
         padding-inline: 3px;
     }

@@ -56,8 +56,8 @@ class EigenrobotPageTests(unittest.TestCase):
         scripts = re.findall(r'<script([^>]*)>(.*?)</script>', html, flags=re.S | re.I)
         self.assertEqual(len(scripts), 1)
         attrs, body = scripts[0]
-        self.assertIn('src="app.js?v=7"', attrs)
-        self.assertIn('href="app.css?v=7"', html)
+        self.assertIn('src="app.js?v=8"', attrs)
+        self.assertIn('href="app.css?v=8"', html)
         self.assertEqual(body.strip(), '')
         # Published (indexable), using Fuseki's exact Vollkorn font stylesheet only
         self.assertNotIn('noindex', html.lower())
@@ -89,7 +89,7 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertIn('id="weight-tbody"', html)
         self.assertIn('id="faction-tbody"', html)
         self.assertIn('id="trader-map-wrap"', html)
-        # The comparison spells out points or uses "pts".
+        # Prices and deltas use percent signs.
         self.assertNotIn(' pp', js)
         self.assertNotIn(' pp', html)
         # Crossed-M mana SVG icon used instead of bare U+1E40 glyph

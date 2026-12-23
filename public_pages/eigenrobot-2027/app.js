@@ -259,8 +259,9 @@
 
     function comparison(value) {
         const magnitude = Math.abs(value);
-        const amount = magnitude > 0 && magnitude < 0.05 ? '<0.1' : magnitude.toFixed(1);
-        return `${sentiment(value).name} ${amount} pts`;
+        // A category average can be closer to zero than a single market's 0.1% price step.
+        const decimals = magnitude > 0 && magnitude < 0.05 ? -Math.floor(Math.log10(magnitude)) : 1;
+        return fmtSignedPct(value, decimals).replace(/\.0%$/, '%');
     }
 
     function comparisonCell(gap, market, astra) {
@@ -273,7 +274,7 @@
         }
         td.classList.add(sentiment(gap).cls);
         td.textContent = comparison(gap);
-        td.title = `Market ${fmtPct(market)} − Astra ${fmtPct(astra)} = ${gap.toFixed(1)} percentage points`;
+        td.title = `Market ${fmtPct(market)} − Astra ${fmtPct(astra)} = ${td.textContent}`;
         return td;
     }
 
@@ -1044,7 +1045,7 @@
                 'font-weight': isZeroDelta ? 600 : 400,
             });
             lbl.textContent = isDelta
-                ? (tick > 0 ? `+${Math.round(tick)} pts` : tick < 0 ? `−${Math.round(Math.abs(tick))} pts` : 'Astra')
+                ? (tick === 0 ? 'Astra' : fmtSignedPct(tick, 0))
                 : `${tick}%`;
             svg.appendChild(lbl);
         }
@@ -1405,7 +1406,7 @@
             nums.className = 'mover-nums';
             const del = document.createElement('span');
             del.className = 'mover-delta ' + (dVal > 0 ? 'gap-pos' : 'gap-neg');
-            del.textContent = (dVal > 0 ? '\u25b2 ' : '\u25bc ') + Math.abs(dVal).toFixed(1) + ' pts';
+            del.textContent = (dVal > 0 ? '\u25b2 ' : '\u25bc ') + fmtPct(Math.abs(dVal), Number.isInteger(dVal) ? 0 : 1);
             nums.appendChild(del);
             li.appendChild(nums);
 
