@@ -56,8 +56,8 @@ class EigenrobotPageTests(unittest.TestCase):
         scripts = re.findall(r'<script([^>]*)>(.*?)</script>', html, flags=re.S | re.I)
         self.assertEqual(len(scripts), 1)
         attrs, body = scripts[0]
-        self.assertIn('src="app.js?v=8"', attrs)
-        self.assertIn('href="app.css?v=8"', html)
+        self.assertIn('src="app.js?v=9"', attrs)
+        self.assertIn('href="app.css?v=9"', html)
         self.assertEqual(body.strip(), '')
         # Published (indexable), using Fuseki's exact Vollkorn font stylesheet only
         self.assertNotIn('noindex', html.lower())

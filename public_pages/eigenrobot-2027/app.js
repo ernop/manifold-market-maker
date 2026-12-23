@@ -261,7 +261,7 @@
         const magnitude = Math.abs(value);
         // A category average can be closer to zero than a single market's 0.1% price step.
         const decimals = magnitude > 0 && magnitude < 0.05 ? -Math.floor(Math.log10(magnitude)) : 1;
-        return fmtSignedPct(value, decimals).replace(/\.0%$/, '%');
+        return fmtSignedPct(value, decimals);
     }
 
     function comparisonCell(gap, market, astra) {
@@ -1179,7 +1179,8 @@
             const gradient = svgEl('linearGradient', {
                 id: 'sentiment', gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: PLOT_T, y2: PLOT_B,
             });
-            const offset = (yFor(0) - PLOT_T) / PLOT_H;
+            // Equal counts as doubt, so the whole stroke of a line on Astra falls below the split.
+            const offset = (yFor(0) - 1 - PLOT_T) / PLOT_H;
             for (const color of [HYPE, DOUBT]) gradient.appendChild(svgEl('stop', { offset, 'stop-color': color }));
             defs.appendChild(gradient);
         }
@@ -1406,7 +1407,7 @@
             nums.className = 'mover-nums';
             const del = document.createElement('span');
             del.className = 'mover-delta ' + (dVal > 0 ? 'gap-pos' : 'gap-neg');
-            del.textContent = (dVal > 0 ? '\u25b2 ' : '\u25bc ') + fmtPct(Math.abs(dVal), Number.isInteger(dVal) ? 0 : 1);
+            del.textContent = (dVal > 0 ? '\u25b2 ' : '\u25bc ') + fmtPct(Math.abs(dVal), 1);
             nums.appendChild(del);
             li.appendChild(nums);
 
