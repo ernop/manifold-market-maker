@@ -5,26 +5,26 @@
     const HOUR_MS = 3600000;
     const DAY_MS = 24 * HOUR_MS;
     const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
-    const GAP_NEUTRAL = 2.0;   // +/- 2% treated as near-even with Astra
+    const DOUBT = '#b91c1c';
+    const HYPE = '#087746';
+    const EQUAL = '#687380';
     const DELTA_NEUTRAL = 0.5; // +/- 0.5% treated as flat over period
     const STORAGE_PINS_KEY = 'eigenrobot2027_pins_v1';
     const STORAGE_MOBILE_COLS_KEY = 'eigenrobot2027_mobile_cols_v1';
 
-    const COMPARE_PALETTE = [
-        '#4338ca', // indigo
-        '#0f766e', // teal
-        '#b91c1c', // crimson
-        '#b45309', // amber
-        '#0369a1', // ocean blue
-        '#6d28d9', // violet
-    ];
-    const COMPARE_DASHES = ['', '', '', '', '', '', '6 3', '3 2', '8 3 2 3'];
+    const FEATURED_MOVES = 6; // Existing overview size. All movers remain available in the expanded list.
+    const WINDOWS = {
+        all: { volume: 'volume', change: 'sinceLaunch', label: 'since launch' },
+        '24h': { volume: 'vol24h', change: 'change24h', label: '24h' },
+        '7d': { volume: 'vol7d', change: 'change7d', label: '7d' },
+        '30d': { volume: 'vol30d', change: 'change30d', label: '30d' },
+    };
 
     const state = {
         data: null,
         lastFetchMs: 0,
-        range: '7d',          // '24h' | '7d' | '30d' | 'all'
-        statusFilter: 'all',  // 'all' | 'open' | 'resolved'
+        range: 'all',          // '24h' | '7d' | '30d' | 'all'
+        statusFilter: 'all',  // 'all' | 'open' | 'closed' | 'resolved'
         chartView: 'summary', // 'summary' | 'categories' | 'selected' | 'all'
         chartMode: 'delta',   // 'delta' (vs. Astra 0%) | 'price' (0-100%)
         railTab: 'movers',    // 'movers' | 'categories'
@@ -34,12 +34,13 @@
         sorts: [
             { field: 'absGap', dir: 'desc' },
             { field: 'traders', dir: 'desc' },
-            { field: 'id', dir: 'asc' },
+            { field: 'title', dir: 'asc' },
         ],
         activePreset: 'absGap',
         acctMode: 'all',      // 'all' | 'humans'
         weightMode: 'logVoice', // 'logVoice' | 'equal' | 'quad' | 'raw'
         sections: new Set(),
+        hiddenLines: new Set(),
         query: '',
         showUnlaunched: false,
         hoveredId: null,
@@ -49,36 +50,34 @@
         absGap: [
             { field: 'absGap', dir: 'desc' },
             { field: 'traders', dir: 'desc' },
-            { field: 'id', dir: 'asc' },
+            { field: 'title', dir: 'asc' },
         ],
         movers: [
-            { field: 'periodChangeAbs', dir: 'desc' },
-            { field: 'periodVolume', dir: 'desc' },
+            { field: 'change24hAbs', dir: 'desc' },
+            { field: 'volume', dir: 'desc' },
             { field: 'absGap', dir: 'desc' },
         ],
         volume: [
-            { field: 'periodVolume', dir: 'desc' },
+            { field: 'volume', dir: 'desc' },
             { field: 'traders', dir: 'desc' },
-            { field: 'id', dir: 'asc' },
+            { field: 'title', dir: 'asc' },
         ],
         traders: [
             { field: 'traders', dir: 'desc' },
             { field: 'volume', dir: 'desc' },
-            { field: 'id', dir: 'asc' },
+            { field: 'title', dir: 'asc' },
         ],
-        id: [{ field: 'id', dir: 'asc' }],
     };
 
     const DEFAULT_DIR = {
-        id: 'asc',
         title: 'asc',
         section: 'asc',
         astraLatest: 'desc',
         probability: 'desc',
         absGap: 'desc',
-        periodChangeAbs: 'desc',
+        change24hAbs: 'desc',
         traders: 'desc',
-        periodVolume: 'desc',
+        volume: 'desc',
         lastBetTime: 'desc',
     };
 
@@ -253,14 +252,42 @@
         });
     }
 
-    function percentile(sorted, p) {
-        if (!sorted.length) return null;
-        if (sorted.length === 1) return sorted[0];
-        const idx = p * (sorted.length - 1);
-        const lo = Math.floor(idx);
-        const hi = Math.ceil(idx);
-        if (lo === hi) return sorted[lo];
-        return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+    function sentiment(value) {
+        return value > 0 ? { name: 'Hype', cls: 'gap-pos', color: HYPE }
+            : { name: 'Doubt', cls: 'gap-neg', color: DOUBT };
+    }
+
+    function comparison(value) {
+        const magnitude = Math.abs(value);
+        const amount = magnitude > 0 && magnitude < 0.05 ? '<0.1' : magnitude.toFixed(1);
+        return `${sentiment(value).name} ${amount} pts`;
+    }
+
+    function comparisonCell(gap, market, astra) {
+        const td = document.createElement('td');
+        td.className = 'num cell-gap';
+        if (!Number.isFinite(gap)) {
+            td.classList.add('cell-muted');
+            td.textContent = '—';
+            return td;
+        }
+        td.classList.add(sentiment(gap).cls);
+        td.textContent = comparison(gap);
+        td.title = `Market ${fmtPct(market)} − Astra ${fmtPct(astra)} = ${gap.toFixed(1)} percentage points`;
+        return td;
+    }
+
+    function pinButton(item) {
+        const button = document.createElement('button');
+        const pinned = state.pinned.has(item.id);
+        button.type = 'button';
+        button.className = 'pin-btn' + (pinned ? ' is-pinned' : '');
+        button.textContent = pinned ? '★' : '☆';
+        button.title = `${pinned ? 'Unpin' : 'Pin'} ${item.displayTitle}`;
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-pressed', String(pinned));
+        button.addEventListener('click', () => togglePin(item.id));
+        return button;
     }
 
     function parseAstraTimeline(item) {
@@ -306,6 +333,9 @@
         if (!data || !Array.isArray(data.items)) return data;
         for (const it of data.items) {
             it._astraPts = parseAstraTimeline(it);
+            if (it.live && it.sparkline.length) {
+                it.sinceLaunch = Number((it.probability - it.sparkline[0][1]).toFixed(1));
+            }
         }
         return data;
     }
@@ -319,7 +349,7 @@
                 if (Array.isArray(arr)) {
                     for (const v of arr) {
                         const n = Number(v);
-                        if (Number.isInteger(n) && n >= 1 && n <= 89) state.pinned.add(n);
+                        if (Number.isInteger(n) && n >= 1) state.pinned.add(n);
                     }
                 }
             }
@@ -357,9 +387,10 @@
         const scale = params.get('scale');
         if (['delta', 'price'].includes(scale)) state.chartMode = scale;
         const st = params.get('status');
-        if (['all', 'open', 'resolved'].includes(st)) state.statusFilter = st;
+        if (['all', 'open', 'closed', 'resolved'].includes(st)) state.statusFilter = st;
         const rail = params.get('rail');
         if (['movers', 'categories'].includes(rail)) state.railTab = rail;
+        state.hiddenLines = new Set(params.getAll('hide'));
         const cat = params.get('cat');
         if (cat) {
             state.sections.clear();
@@ -372,7 +403,7 @@
             const pinStr = params.get('pin') || '';
             for (const p of pinStr.split(',')) {
                 const n = Number(p);
-                if (Number.isInteger(n) && n >= 1 && n <= 89) state.pinned.add(n);
+                if (Number.isInteger(n) && n >= 1) state.pinned.add(n);
             }
         }
         const q = params.get('q');
@@ -382,7 +413,7 @@
             if (input) input.value = q;
         }
         const sort = params.get('sort');
-        if (sort && PRESETS[sort]) {
+        if (Object.hasOwn(PRESETS, sort)) {
             state.activePreset = sort;
             state.sorts = PRESETS[sort].map((s) => ({ ...s }));
         }
@@ -390,7 +421,8 @@
 
     function syncHashFromState() {
         const params = new URLSearchParams();
-        if (state.range !== '7d') params.set('range', state.range);
+        for (const section of state.hiddenLines) params.append('hide', section);
+        if (state.range !== 'all') params.set('range', state.range);
         if (state.chartView !== 'summary') params.set('view', state.chartView);
         if (state.chartMode !== 'delta') params.set('scale', state.chartMode);
         if (state.statusFilter !== 'all') params.set('status', state.statusFilter);
@@ -411,56 +443,6 @@
                 // Ignore history restrictions on file://
             }
         }
-    }
-
-    // Active period descriptor (never fabricates a 7d/30d delta when baselines don't exist yet)
-    function getPeriodSpec(items) {
-        const pool = items || (state.data ? state.data.items.filter((i) => i.live) : []);
-        const has7d = pool.some((it) => it.change7d !== null && it.change7d !== undefined);
-        const has30d = pool.some((it) => it.change30d !== null && it.change30d !== undefined);
-
-        if (state.range === '24h') {
-            return {
-                range: '24h',
-                deltaKey: 'change24h',
-                deltaLabel: '24h',
-                volKey: 'vol24h',
-                volLabel: '24h vol',
-                kpiVolLabel: '24h volume',
-                baselineNote: '',
-            };
-        }
-        if (state.range === '7d') {
-            return {
-                range: '7d',
-                deltaKey: has7d ? 'change7d' : 'change24h',
-                deltaLabel: has7d ? '7d' : '24h',
-                volKey: 'vol7d',
-                volLabel: '7d vol',
-                kpiVolLabel: '7d volume',
-                baselineNote: has7d ? '' : '24h moves shown (markets < 7d old)',
-            };
-        }
-        if (state.range === '30d') {
-            return {
-                range: '30d',
-                deltaKey: has30d ? 'change30d' : has7d ? 'change7d' : 'change24h',
-                deltaLabel: has30d ? '30d' : has7d ? '7d' : '24h',
-                volKey: 'vol30d',
-                volLabel: '30d vol',
-                kpiVolLabel: '30d volume',
-                baselineNote: has30d ? '' : has7d ? '7d moves shown (markets < 30d old)' : '24h moves shown (markets < 7d old)',
-            };
-        }
-        return {
-            range: 'all',
-            deltaKey: 'change24h',
-            deltaLabel: '24h',
-            volKey: 'volume',
-            volLabel: 'Volume',
-            kpiVolLabel: 'All-time volume',
-            baselineNote: '',
-        };
     }
 
     function getChartWindow(liveItems) {
@@ -640,7 +622,7 @@
         return out;
     }
 
-    // Per-row sparkline synced to the active time window with Astra's number pinned inside
+    // Per-row sparkline, with a fixed 0–100% scale and a dashed Astra reference.
     function buildSparkline(item, tMin, tMax) {
         const W = 128;
         const H = 26;
@@ -690,7 +672,7 @@
             'text-anchor': 'end',
             'font-size': 8.5,
             'font-weight': 600,
-            fill: '#b45309',
+            fill: EQUAL,
         });
         astraTxt.textContent = `${Math.round(item.astraLatest)}%`;
         svg.appendChild(astraTxt);
@@ -698,26 +680,14 @@
         const winPts = item.live ? extractWindowSeries(item, tMin, tMax) : [];
         if (winPts.length >= 2) {
             const coords = winPts.map(([ts, pct]) => [xFor(ts), yFor(pct)]);
-            const strokeColor =
-                item.gap <= -GAP_NEUTRAL ? '#b91c1c' : item.gap >= GAP_NEUTRAL ? '#0f766e' : '#475569';
-            const fillColor =
-                item.gap <= -GAP_NEUTRAL
-                    ? 'rgba(185, 28, 28, 0.12)'
-                    : item.gap >= GAP_NEUTRAL
-                        ? 'rgba(15, 118, 110, 0.13)'
-                        : 'none';
+            const strokeColor = sentiment(item.gap).color;
             const lineD = buildStepPath(coords);
-
-            if (fillColor !== 'none') {
-                const firstX = coords[0][0].toFixed(1);
-                const lastX = coords[coords.length - 1][0].toFixed(1);
-                svg.appendChild(
-                    svgEl('path', {
-                        d: `${lineD} L${lastX},${astraY} L${firstX},${astraY} Z`,
-                        fill: fillColor,
-                    })
-                );
-            }
+            const firstX = coords[0][0].toFixed(1);
+            const lastX = coords[coords.length - 1][0].toFixed(1);
+            svg.appendChild(svgEl('path', {
+                d: `${lineD} L${lastX},${astraY} L${firstX},${astraY} Z`,
+                fill: strokeColor + '1f',
+            }));
 
             svg.appendChild(
                 svgEl('line', {
@@ -725,7 +695,7 @@
                     x2: plotX1,
                     y1: astraY,
                     y2: astraY,
-                    stroke: '#d97706',
+                    stroke: EQUAL,
                     'stroke-opacity': 0.85,
                     'stroke-width': 1.15,
                     'stroke-dasharray': '3 2',
@@ -759,7 +729,7 @@
                     x2: plotX1,
                     y1: astraY,
                     y2: astraY,
-                    stroke: '#d97706',
+                    stroke: EQUAL,
                     'stroke-opacity': 0.6,
                     'stroke-width': 1.15,
                     'stroke-dasharray': '3 2',
@@ -771,7 +741,7 @@
         svg.appendChild(
             svgEl('polygon', {
                 points: `${plotX0},${(astraYNum - dSize).toFixed(1)} ${(plotX0 + dSize).toFixed(1)},${astraY} ${plotX0},${(astraYNum + dSize).toFixed(1)} ${(plotX0 - dSize).toFixed(1)},${astraY}`,
-                fill: '#d97706',
+                fill: EQUAL,
             })
         );
 
@@ -790,411 +760,202 @@
         return svg;
     }
 
-    function getSpotlightItems(liveItems, period) {
-        if (state.pinned.size > 0) {
-            const pinnedList = liveItems.filter((it) => state.pinned.has(it.id));
-            if (pinnedList.length) return { items: pinnedList, mode: 'pinned' };
-        }
-        const withDelta = liveItems
-            .filter((it) => it[period.deltaKey] !== null && it[period.deltaKey] !== undefined && Math.abs(it[period.deltaKey]) >= DELTA_NEUTRAL)
-            .sort((a, b) => Math.abs(b[period.deltaKey]) - Math.abs(a[period.deltaKey]) || Number(b.volume || 0) - Number(a.volume || 0));
-        if (withDelta.length) {
-            return { items: withDelta.slice(0, 5), mode: 'movers' };
-        }
-        const byGap = liveItems
-            .slice()
-            .sort((a, b) => Number(b.absGap || 0) - Number(a.absGap || 0));
-        return { items: byGap.slice(0, 5), mode: 'gap' };
+    function biggestMovers(items) {
+        const { change, volume } = WINDOWS[state.range];
+        return items.filter((it) => Number.isFinite(it[change]) && it[change] !== 0)
+            .sort((a, b) => Math.abs(b[change]) - Math.abs(a[change]) || b[volume] - a[volume]);
     }
 
-    function computeCohortSeries(liveItems, tMin, tMax, sampleN, isDelta) {
-        const samples = [];
-        const span = Math.max(HOUR_MS, tMax - tMin);
-        for (let i = 0; i <= sampleN; i++) {
-            const ts = tMin + (span * i) / sampleN;
-            const vals = [];
-            const astras = [];
-            for (const it of liveItems) {
-                const v = sampleStepAt(it.sparkline, ts);
-                if (v === null) continue;
-                const aVal = astraAt(it, ts);
-                vals.push(isDelta ? v - aVal : v);
-                astras.push(aVal);
-            }
-            if (!vals.length) continue;
-            vals.sort((a, b) => a - b);
-            astras.sort((a, b) => a - b);
-            samples.push({
-                ts,
-                n: vals.length,
-                p10: percentile(vals, 0.1),
-                p25: percentile(vals, 0.25),
-                p50: percentile(vals, 0.5),
-                p75: percentile(vals, 0.75),
-                p90: percentile(vals, 0.9),
-                astraMed: percentile(astras, 0.5),
-            });
-        }
-        return samples;
-    }
-
-    // Greedy vertical label de-overlap for right-edge direct annotations
-    function layoutEdgeLabels(entries, yTop, yBot, minGap) {
-        const sorted = entries.slice().sort((a, b) => a.y - b.y);
-        for (let i = 0; i < sorted.length; i++) {
-            sorted[i].ly = Math.max(yTop, Math.min(yBot, sorted[i].y));
-            if (i > 0 && sorted[i].ly - sorted[i - 1].ly < minGap) {
-                sorted[i].ly = sorted[i - 1].ly + minGap;
-            }
-        }
-        if (sorted.length && sorted[sorted.length - 1].ly > yBot) {
-            sorted[sorted.length - 1].ly = yBot;
-            for (let i = sorted.length - 2; i >= 0; i--) {
-                if (sorted[i + 1].ly - sorted[i].ly < minGap) {
-                    sorted[i].ly = Math.max(yTop, sorted[i + 1].ly - minGap);
+    function renderLineFilters(items) {
+        const group = document.getElementById('line-filters');
+        const categories = [...new Set(items.map((it) => it.section))].sort();
+        const hidden = categories.filter((sec) => state.hiddenLines.has(sec)).length;
+        group.replaceChildren();
+        group.hidden = !categories.length;
+        for (const section of [null, ...categories]) {
+            const label = document.createElement('label');
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.checked = section ? !state.hiddenLines.has(section) : hidden === 0;
+            box.indeterminate = !section && hidden > 0 && hidden < categories.length;
+            box.value = section || '';
+            box.addEventListener('change', () => {
+                for (const sec of section ? [section] : categories) {
+                    if (box.checked) state.hiddenLines.delete(sec);
+                    else state.hiddenLines.add(sec);
                 }
-            }
+                syncHashFromState();
+                renderOverviewChart(getVisibleItems());
+                group.querySelectorAll('input')[section ? categories.indexOf(section) + 1 : 0].focus({ preventScroll: true });
+            });
+            label.append(box, section || 'All');
+            group.appendChild(label);
         }
-        return sorted;
     }
 
-    function renderChartLegend(mode, spotMode, volLabel) {
-        const el = document.getElementById('overview-legend');
-        if (!el) return;
-        el.textContent = '';
-
-        const items = [];
+    function renderChartLegend(isDelta) {
+        const legend = document.getElementById('overview-legend');
+        const caption = {
+            summary: state.pinned.size ? 'Pinned predictions' : 'Biggest moves',
+            selected: state.pinned.size ? 'Pinned predictions' : 'Biggest moves',
+            categories: 'Category averages',
+            all: 'All predictions',
+        }[state.chartView];
+        document.getElementById('overview-title').textContent =
+            'Market history' + (state.range === 'all' ? '' : ` (${state.range})`);
         if (state.chartView === 'summary') {
-            items.push({ cls: 'leg-line leg-median', txt: 'Median' });
-            items.push({ cls: 'leg-swatch leg-iqr', txt: 'Middle 50% (IQR)' });
-            items.push({ cls: 'leg-line leg-astra-dash', txt: 'Astra' });
-            if (spotMode === 'movers') {
-                items.push({ cls: 'leg-line leg-pos', txt: 'Top mover up' });
-                items.push({ cls: 'leg-line leg-neg', txt: 'Top mover down' });
-            } else if (spotMode === 'pinned') {
-                items.push({ cls: 'leg-line leg-pos', txt: 'Pinned claims' });
-            }
-            if (volLabel) items.push({ cls: 'leg-bar leg-vol', txt: volLabel });
-        } else if (state.chartView === 'categories') {
-            items.push({ cls: 'leg-line leg-median', txt: 'Category median' });
-            items.push({ cls: 'leg-swatch leg-iqr', txt: 'Middle 50%' });
-            items.push({ cls: 'leg-line leg-astra-dash', txt: 'Astra' });
-        } else if (state.chartView === 'selected') {
-            items.push({ cls: 'leg-line leg-astra-dash', txt: state.chartMode === 'delta' ? 'Astra (0%)' : 'Astra guides' });
-            if (volLabel) items.push({ cls: 'leg-bar leg-vol', txt: volLabel });
-        } else {
-            items.push({ cls: 'leg-line leg-median', txt: 'Median' });
-            items.push({ cls: 'leg-line leg-pos', txt: 'Above Astra (\u22652%)' });
-            items.push({ cls: 'leg-line leg-neg', txt: 'Below Astra (\u22652%)' });
-            if (volLabel) items.push({ cls: 'leg-bar leg-vol', txt: volLabel });
+            const mean = document.createElement('span');
+            mean.className = 'mean-key';
+            mean.textContent = 'Average';
+            legend.appendChild(mean);
         }
-
-        for (const it of items) {
-            const span = document.createElement('span');
-            span.className = 'leg-item';
-            const mark = document.createElement('span');
-            mark.className = it.cls;
-            span.appendChild(mark);
-            span.appendChild(document.createTextNode(it.txt));
-            el.appendChild(span);
+        legend.append(caption);
+        const key = document.createElement('span');
+        key.className = 'comparison-key';
+        for (const value of [-1, 1]) {
+            const label = document.createElement('span');
+            const { name, cls } = sentiment(value);
+            label.className = cls;
+            label.textContent = name;
+            key.appendChild(label);
         }
+        legend.append(key);
+        if (!isDelta) legend.append('Latest comparison');
     }
 
-    function renderSelectedTray(items, paletteColors, period) {
+    function renderSelectedTray(pins) {
         const tray = document.getElementById('selected-tray');
-        if (!tray) return;
-        const showTray = state.chartView === 'selected' || state.pinned.size > 0;
-        if (!showTray || !items.length) {
-            tray.hidden = true;
-            tray.textContent = '';
-            return;
+        tray.hidden = !pins.length;
+        tray.replaceChildren();
+        for (const it of pins) {
+            const entry = document.createElement('div');
+            entry.className = 'pin-pill';
+            entry.dataset.id = it.id;
+            const title = document.createElement('button');
+            title.type = 'button';
+            title.className = 'pin-pill-title';
+            title.textContent = it.displayTitle;
+            title.addEventListener('click', () => jumpToRow(it.id));
+            entry.addEventListener('mouseenter', () => setHoveredMarket(it.id));
+            entry.addEventListener('mouseleave', () => setHoveredMarket(null));
+            entry.append(pinButton(it), title);
+            tray.appendChild(entry);
         }
-        tray.hidden = false;
-        tray.textContent = '';
-
-        const header = document.createElement('span');
-        header.className = 'filter-chip-label';
-        header.textContent = state.pinned.size > 0 ? 'Pinned:' : 'Previewing top movers:';
-        tray.appendChild(header);
-
-        items.forEach((it, idx) => {
-            const pill = document.createElement('span');
-            pill.className = 'pin-pill';
-            const sw = document.createElement('span');
-            sw.className = 'pin-swatch';
-            sw.style.background = paletteColors[idx] || '#4338ca';
-            pill.appendChild(sw);
-
-            const txt = document.createElement('span');
-            txt.className = 'pin-pill-title';
-            const dVal = it[period.deltaKey];
-            const dStr = dVal !== null && dVal !== undefined ? ` (${fmtSignedPct(dVal, 1)})` : '';
-            txt.textContent = `#${it.id} ${it.displayTitle || it.title} \u00b7 ${fmtPct(it.probability, 1)}${dStr}`;
-            txt.title = `#${it.id} ${it.displayTitle || it.title} \u2014 Astra ${Math.round(it.astraLatest)}%, Market ${fmtPct(it.probability, 1)}`;
-            pill.appendChild(txt);
-
-            if (state.pinned.has(it.id)) {
-                const rm = document.createElement('button');
-                rm.type = 'button';
-                rm.className = 'pin-pill-x';
-                rm.title = `Unpin #${it.id}`;
-                rm.textContent = '\u00d7';
-                rm.addEventListener('click', () => togglePin(it.id));
-                pill.appendChild(rm);
-            }
-            tray.appendChild(pill);
-        });
-
-        if (state.pinned.size > 1) {
-            const clr = document.createElement('button');
-            clr.type = 'button';
-            clr.className = 'filter-clear-btn';
-            clr.textContent = 'Clear pins';
-            clr.addEventListener('click', () => {
+        if (pins.length > 1) {
+            const clear = document.createElement('button');
+            clear.type = 'button';
+            clear.className = 'filter-clear-btn';
+            clear.textContent = 'Clear pins';
+            clear.addEventListener('click', () => {
                 state.pinned.clear();
                 state.pinnedOnly = false;
                 savePinsLocal();
                 renderAll();
             });
-            tray.appendChild(clr);
+            tray.appendChild(clear);
         }
     }
 
-    function renderCategoriesSmallMultiples(allLive, win, period) {
-        const wrap = document.getElementById('overview-chart-wrap');
-        const readout = document.getElementById('overview-readout');
-        const isDelta = state.chartMode === 'delta';
-
-        const bySec = new Map();
-        for (const it of allLive) {
-            if (it.isResolved && state.statusFilter === 'open') continue;
-            if (!bySec.has(it.section)) bySec.set(it.section, []);
-            bySec.get(it.section).push(it);
-        }
-        const groups = Array.from(bySec.entries())
-            .map(([sec, list]) => {
-                const gaps = list.map((i) => Number(i.gap || 0)).sort((a, b) => a - b);
-                const deltas = list
-                    .map((i) => i[period.deltaKey])
-                    .filter((v) => v !== null && v !== undefined);
-                const medGap = percentile(gaps, 0.5);
-                const avgDelta = deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : null;
-                return { sec, list, medGap, avgDelta };
-            })
-            .sort((a, b) => (a.medGap ?? 0) - (b.medGap ?? 0));
-
-        renderChartLegend('categories', '', '');
-        if (readout) {
-            readout.classList.remove('has-hover');
-            readout.textContent = isDelta
-                ? 'Eight categories on a shared scale (median Market \u2212 Astra + middle 50% band). Selecting a category filters the page.'
-                : 'Eight categories on a shared 0%\u2013100% scale (median probability + middle 50% band vs. median Astra).';
-        }
-        renderSelectedTray([], [], period);
-
-        let yMin = 0;
-        let yMax = 100;
-        if (isDelta) {
-            yMin = -50;
-            yMax = 30;
-            for (const g of groups) {
-                for (const it of g.list) {
-                    for (const [ts, pct] of extractWindowSeries(it, win.tMin, win.tMax)) {
-                        const diff = pct - astraAt(it, ts);
-                        if (diff < yMin) yMin = Math.max(-100, Math.floor(diff / 10) * 10);
-                        if (diff > yMax) yMax = Math.min(100, Math.ceil(diff / 10) * 10);
-                    }
+    // Each event changes one market's contribution until its next observation.
+    // A prediction enters the average only when its market first exists.
+    function historySeries(items, win) {
+        const events = [];
+        for (const it of items) {
+            const points = extractWindowSeries(it, win.tMin, win.tMax);
+            for (const [ts, price] of points) events.push({ ts, price, it });
+            for (const [ts] of it._astraPts) {
+                if (ts > points[0][0] && ts <= win.tMax) {
+                    events.push({ ts, price: sampleStepAt(it.sparkline, ts), it });
                 }
             }
         }
-
-        const grid = document.createElement('div');
-        grid.className = 'cat-multiples';
-
-        for (const g of groups) {
-            const tile = document.createElement('button');
-            tile.type = 'button';
-            tile.className = 'cat-tile' + (state.sections.has(g.sec) ? ' cat-tile-active' : '');
-            tile.title = state.sections.has(g.sec) ? `Remove ${g.sec} filter` : `Filter by ${g.sec}`;
-            tile.addEventListener('click', () => toggleSection(g.sec));
-
-            const top = document.createElement('div');
-            top.className = 'cat-tile-top';
-            const name = document.createElement('span');
-            name.className = 'cat-tile-name';
-            name.textContent = g.sec;
-            const nEl = document.createElement('span');
-            nEl.className = 'cat-tile-n';
-            nEl.textContent = String(g.list.length);
-            top.appendChild(name);
-            top.appendChild(nEl);
-            tile.appendChild(top);
-
-            const nums = document.createElement('div');
-            nums.className = 'cat-tile-nums';
-            const gapEl = document.createElement('span');
-            gapEl.className = g.medGap <= -GAP_NEUTRAL ? 'gap-neg' : g.medGap >= GAP_NEUTRAL ? 'gap-pos' : 'gap-zero';
-            gapEl.textContent = fmtSignedPct(g.medGap, 1);
-            const delEl = document.createElement('span');
-            delEl.className = g.avgDelta === null
-                ? 'cell-muted'
-                : g.avgDelta <= -DELTA_NEUTRAL
-                    ? 'gap-neg'
-                    : g.avgDelta >= DELTA_NEUTRAL
-                        ? 'gap-pos'
-                        : 'gap-zero';
-            delEl.textContent = g.avgDelta === null ? '\u2014' : `${period.deltaLabel} ${fmtSignedPct(g.avgDelta, 1)}`;
-            nums.appendChild(gapEl);
-            nums.appendChild(delEl);
-            tile.appendChild(nums);
-
-            const W = 180;
-            const H = 74;
-            const PL = 24;
-            const PR = 6;
-            const PT = 6;
-            const PB = 14;
-            const pw = W - PL - PR;
-            const ph = H - PT - PB;
-            const xFor = (ts) => PL + ((ts - win.tMin) / win.tSpan) * pw;
-            const yFor = (val) => PT + ph * (1 - (Math.max(yMin, Math.min(yMax, val)) - yMin) / (yMax - yMin));
-
-            const svg = svgEl('svg', {
-                viewBox: `0 0 ${W} ${H}`,
-                'aria-hidden': 'true',
-            });
-
-            const refVal = isDelta ? 0 : 50;
-            const refY = yFor(refVal);
-            svg.appendChild(
-                svgEl('line', {
-                    x1: PL,
-                    x2: W - PR,
-                    y1: refY.toFixed(1),
-                    y2: refY.toFixed(1),
-                    stroke: isDelta ? '#d97706' : '#e5e9f0',
-                    'stroke-width': isDelta ? 1.15 : 1,
-                    'stroke-dasharray': isDelta ? '3 2' : '',
-                })
-            );
-
-            for (const tk of isDelta ? [yMin, 0] : [0, 50, 100]) {
-                const ty = yFor(tk);
-                const lbl = svgEl('text', {
-                    x: PL - 3,
-                    y: (ty + 3).toFixed(1),
-                    'text-anchor': 'end',
-                    'font-size': 8,
-                    fill: isDelta && tk === 0 ? '#b45309' : '#808b99',
-                });
-                lbl.textContent = isDelta ? (tk === 0 ? '0' : `${tk}`) : `${tk}`;
-                svg.appendChild(lbl);
-            }
-
-            const samples = computeCohortSeries(g.list, win.tMin, win.tMax, 36, isDelta);
-            if (samples.length >= 2) {
-                const iqrTop = samples.map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p75).toFixed(1)}`).join(' L');
-                const iqrBot = samples.slice().reverse().map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p25).toFixed(1)}`).join(' L');
-                svg.appendChild(
-                    svgEl('path', {
-                        d: `M${iqrTop} L${iqrBot} Z`,
-                        fill: 'rgba(71, 85, 105, 0.16)',
-                    })
-                );
-
-                if (!isDelta) {
-                    const aD = samples
-                        .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.astraMed).toFixed(1)}`)
-                        .join(' ');
-                    svg.appendChild(
-                        svgEl('path', {
-                            d: aD,
-                            fill: 'none',
-                            stroke: '#d97706',
-                            'stroke-width': 1.1,
-                            'stroke-dasharray': '3 2',
-                        })
-                    );
-                }
-
-                const medColor = g.medGap <= -GAP_NEUTRAL ? '#b91c1c' : g.medGap >= GAP_NEUTRAL ? '#0f766e' : '#111111';
-                const mD = samples
-                    .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.p50).toFixed(1)}`)
-                    .join(' ');
-                svg.appendChild(
-                    svgEl('path', {
-                        d: mD,
-                        fill: 'none',
-                        stroke: medColor,
-                        'stroke-width': 1.8,
-                        'stroke-linejoin': 'round',
-                    })
-                );
-            }
-
-            tile.appendChild(svg);
-            grid.appendChild(tile);
+        events.sort((a, b) => a.ts - b.ts);
+        const last = new Map();
+        const series = [];
+        let market = 0;
+        let astra = 0;
+        for (const { ts, price, it } of events) {
+            const previous = last.get(it);
+            const forecast = astraAt(it, ts);
+            market += Math.round(price * 10) - (previous ? previous.price : 0);
+            astra += Math.round(forecast * 10) - (previous ? previous.forecast : 0);
+            last.set(it, { price: Math.round(price * 10), forecast: Math.round(forecast * 10) });
+            const divisor = 10 * last.size;
+            const point = { ts, price: market / divisor, astra: astra / divisor, gap: (market - astra) / divisor, n: last.size };
+            if (series.length && series[series.length - 1].ts === ts) series.pop();
+            series.push(point);
         }
+        return series;
+    }
 
-        wrap.appendChild(grid);
+    // Position relative to the plot so long titles never resize the chart under the pointer.
+    function chartTooltip(wrap) {
+        const tip = document.createElement('div');
+        tip.className = 'chart-tooltip';
+        tip.hidden = true;
+        tip.setAttribute('role', 'tooltip');
+        wrap.appendChild(tip);
+        function show(x, y, title, detail) {
+            const name = document.createElement('strong');
+            name.textContent = title;
+            tip.replaceChildren(name, detail);
+            tip.hidden = false;
+            const rect = wrap.getBoundingClientRect();
+            const left = x - rect.left;
+            const top = y - rect.top;
+            const w = tip.offsetWidth;
+            const h = tip.offsetHeight;
+            const tx = left + w + 14 < rect.width ? left + 12 : left - w - 12;
+            const ty = top > h + 12 ? top - h - 10 : top + 14;
+            tip.style.left = Math.max(0, Math.min(tx, rect.width - w)) + 'px';
+            tip.style.top = Math.min(ty, rect.height - h) + 'px';
+        }
+        return { show, hide: () => { tip.hidden = true; } };
+    }
+
+    function marketDetail(price, astra, gap) {
+        return `Market ${fmtPct(price)} · Astra ${fmtPct(astra)} · ${comparison(gap)}`;
+    }
+
+    function setHoveredMarket(id) {
+        if (state.hoveredId === id) return;
+        state.hoveredId = id;
+        const chart = document.getElementById('overview-chart-wrap');
+        chart.classList.toggle('has-highlight', id !== null && !!chart.querySelector(`.overview-line[data-id="${id}"]`));
+        document.querySelectorAll('.overview-line[data-id], .mover-item, .pin-pill, #markets-tbody tr[data-id], .cal-svg [data-id]').forEach((el) => {
+            el.classList.toggle('is-highlighted', Number(el.dataset.id) === id);
+        });
     }
 
     function renderOverviewChart(visibleAll) {
         const wrap = document.getElementById('overview-chart-wrap');
-        const titleEl = document.getElementById('overview-title');
-        const scopeEl = document.getElementById('overview-scope');
-        const readout = document.getElementById('overview-readout');
-        if (!wrap) return;
-
-        const liveItems = visibleAll.filter((it) => it.live && it.sparkline && it.sparkline.length >= 2);
-        const period = getPeriodSpec(liveItems);
         const isDelta = state.chartMode === 'delta';
-
-        if (state.chartView === 'categories') {
-            titleEl.textContent = isDelta ? 'Categories vs. Astra' : 'Category probabilities';
-        } else if (state.chartView === 'selected') {
-            titleEl.textContent = state.pinned.size > 0 ? 'Pinned claims comparison' : 'Top recent movers comparison';
-        } else if (state.chartView === 'all') {
-            titleEl.textContent = isDelta ? 'All lines vs. Astra' : 'All market probabilities';
-        } else {
-            titleEl.textContent = isDelta ? 'Market vs. Astra over time' : 'Market probability over time';
-        }
-
-        if (scopeEl) {
-            const catText = state.sections.size === 1
-                ? ` \u00b7 ${Array.from(state.sections)[0]}`
-                : state.sections.size > 1
-                    ? ` \u00b7 ${state.sections.size} categories`
-                    : '';
-            scopeEl.textContent = `${liveItems.length} claims${catText} \u00b7 ${state.range}`;
-        }
-
-        wrap.textContent = '';
-        if (!liveItems.length) {
+        const available = visibleAll.filter((it) => it.live && it.sparkline.length >= 2);
+        renderLineFilters(available);
+        const liveItems = available.filter((it) => !state.hiddenLines.has(it.section));
+        const pins = liveItems.filter((it) => state.pinned.has(it.id));
+        const focused = state.chartView === 'summary' || state.chartView === 'selected';
+        const chartItems = focused ? (state.pinned.size ? pins : biggestMovers(liveItems).slice(0, FEATURED_MOVES)) : liveItems;
+        const volItems = state.chartView === 'selected' ? chartItems : liveItems;
+        wrap.replaceChildren();
+        renderSelectedTray(focused ? pins : []);
+        document.getElementById('overview-legend').replaceChildren();
+        if (!volItems.length) {
             const empty = document.createElement('div');
             empty.className = 'empty-row';
-            empty.textContent = 'No live markets match the current filter.';
+            empty.textContent = !available.length ? 'No market history matches these filters.'
+                : !liveItems.length ? 'All categories are hidden.'
+                : state.pinned.size ? 'No pinned predictions in these categories.'
+                : 'No moves in this window.';
             wrap.appendChild(empty);
-            renderSelectedTray([], [], period);
             return;
         }
 
-        const win = getChartWindow(liveItems);
-
-        if (state.chartView === 'categories') {
-            const allLive = state.data.items.filter((it) => it.live && it.sparkline && it.sparkline.length >= 2);
-            renderCategoriesSmallMultiples(allLive, win, period);
-            return;
-        }
-
-        // Responsive SVG dimensions matched to real container pixel width (zero mobile clipping!)
-        const measuredW = Math.round(wrap.clientWidth || 760);
-        const W = Math.max(300, Math.min(920, measuredW));
+        const win = getChartWindow(available);
+        const W = Math.max(280, Math.round(wrap.clientWidth) - 20);
         const narrow = W < 520;
-        const showEdgeLabels = !narrow && (state.chartView === 'summary' || state.chartView === 'selected');
-
-        const PAD_L = narrow ? 38 : 46;
-        const PAD_R = showEdgeLabels ? 86 : 16;
+        const PAD_L = narrow ? 42 : 50;
+        const PAD_R = 20;
         const PLOT_T = 14;
         const PLOT_H = narrow ? 172 : 226;
         const PLOT_B = PLOT_T + PLOT_H;
@@ -1207,16 +968,12 @@
 
         const xFor = (ts) => PAD_L + Math.max(0, Math.min(1, (ts - win.tMin) / win.tSpan)) * plotW;
 
-        const spotlight = getSpotlightItems(liveItems, period);
-        const chartItems = state.chartView === 'selected' ? spotlight.items : liveItems;
-        const volItems = state.chartView === 'selected' ? spotlight.items : liveItems;
-
         let yMin = 0;
         let yMax = 100;
         if (isDelta) {
             let lo = -25;
             let hi = 15;
-            for (const it of chartItems) {
+            for (const it of volItems) {
                 for (const [ts, pct] of extractWindowSeries(it, win.tMin, win.tMax)) {
                     const diff = pct - astraAt(it, ts);
                     if (diff < lo) lo = diff;
@@ -1233,16 +990,16 @@
         const yFor = (val) => PLOT_T + PLOT_H * (1 - (Math.max(yMin, Math.min(yMax, Number(val))) - yMin) / (yMax - yMin));
 
         const volObj = buildVolumeBins(volItems, win.tMin, win.tMax, plotW);
-        renderChartLegend(state.chartMode, spotlight.mode, volObj.label);
+        renderChartLegend(isDelta);
 
         const svg = svgEl('svg', {
-            class: 'overview-svg',
+            class: state.chartView === 'all' ? 'overview-svg all-lines' : 'overview-svg',
             viewBox: `0 0 ${W} ${H}`,
-            role: 'img',
-            'aria-label': 'Interactive time-series chart of Manifold probabilities, Market minus Astra gaps, and trading volume',
+            role: 'group',
+            'aria-label': 'Manifold probabilities, differences from Astra in percentage points, and trading volume',
         });
 
-        const clipId = 'plot-clip-' + Math.random().toString(36).slice(2, 8);
+        const clipId = 'plot-clip';
         const defs = svgEl('defs');
         const clip = svgEl('clipPath', { id: clipId });
         clip.appendChild(svgEl('rect', { x: PAD_L - 2, y: PLOT_T - 5, width: plotW + 8, height: PLOT_H + 10 }));
@@ -1273,7 +1030,7 @@
                     x2: W - PAD_R,
                     y1: y.toFixed(1),
                     y2: y.toFixed(1),
-                    stroke: isZeroDelta ? '#d97706' : '#eceff4',
+                    stroke: isZeroDelta ? EQUAL : '#eceff4',
                     'stroke-width': isZeroDelta ? 1.45 : 1,
                     'stroke-dasharray': isZeroDelta ? '4 3' : '',
                 })
@@ -1283,11 +1040,11 @@
                 y: (y + 3.5).toFixed(1),
                 'text-anchor': 'end',
                 'font-size': narrow ? 9.5 : 10,
-                fill: isZeroDelta ? '#b45309' : '#6b7280',
+                fill: isZeroDelta ? EQUAL : '#6b7280',
                 'font-weight': isZeroDelta ? 600 : 400,
             });
             lbl.textContent = isDelta
-                ? (tick > 0 ? `+${Math.round(tick)}%` : tick < 0 ? `\u2212${Math.round(Math.abs(tick))}%` : 'Astra')
+                ? (tick > 0 ? `+${Math.round(tick)} pts` : tick < 0 ? `−${Math.round(Math.abs(tick))} pts` : 'Astra')
                 : `${tick}%`;
             svg.appendChild(lbl);
         }
@@ -1392,518 +1149,118 @@
         const plotG = svgEl('g', { 'clip-path': `url(#${clipId})` });
         svg.appendChild(plotG);
 
-        const sampleN = Math.min(110, Math.max(44, Math.round(plotW / 6)));
-        const samples = computeCohortSeries(liveItems, win.tMin, win.tMax, sampleN, isDelta);
-        const lastSample = samples.length ? samples[samples.length - 1] : null;
-        const fullCohortIdx = samples.findIndex((s) => s.n === liveItems.length);
+        const lines = [];
+        function addLine(title, members, kind) {
+            const series = historySeries(members, win);
+            const item = kind === 'claim' ? members[0] : null;
+            const points = series.map((pt) => [xFor(pt.ts), yFor(isDelta ? pt.gap : pt.price)]);
+            const last = series[series.length - 1];
+            const average = kind === 'mean';
+            const color = average ? '#222b36' : sentiment(last.gap).color;
+            const path = svgEl('path', {
+                class: 'overview-line ' + kind,
+                d: buildStepPath(points),
+                fill: 'none',
+                stroke: average || !isDelta ? color : 'url(#sentiment)',
+                'stroke-width': average ? 2.5 : state.chartView === 'all' ? 1.35 : 1.9,
+                'stroke-linejoin': 'round',
+                'aria-label': title,
+                tabindex: 0,
+            });
+            if (item) path.dataset.id = item.id;
+            if (kind === 'category') path.dataset.category = title;
+            plotG.appendChild(path);
+            lines.push({ path, title, points, series, item, average });
+        }
 
-        const edgeEntries = [];
-        const lineMeta = [];
-        const trayItems = [];
-        const trayColors = [];
-
-        if (state.chartView === 'summary') {
-            if (samples.length >= 2) {
-                // 10-90 subtle outer ribbon
-                const p90 = samples.map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p90).toFixed(1)}`).join(' L');
-                const p10 = samples.slice().reverse().map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p10).toFixed(1)}`).join(' L');
-                plotG.appendChild(svgEl('path', { d: `M${p90} L${p10} Z`, fill: 'rgba(71, 85, 105, 0.06)' }));
-
-                // 25-75 interquartile ribbon (middle 50% of claims)
-                const p75 = samples.map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p75).toFixed(1)}`).join(' L');
-                const p25 = samples.slice().reverse().map((s) => `${xFor(s.ts).toFixed(1)},${yFor(s.p25).toFixed(1)}`).join(' L');
-                plotG.appendChild(svgEl('path', { d: `M${p75} L${p25} Z`, fill: 'rgba(71, 85, 105, 0.14)' }));
-
-                // Median Astra dashed line in Price mode
-                if (!isDelta) {
-                    const aD = samples
-                        .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.astraMed).toFixed(1)}`)
-                        .join(' ');
-                    plotG.appendChild(
-                        svgEl('path', {
-                            d: aD,
-                            fill: 'none',
-                            stroke: '#b45309',
-                            'stroke-width': 1.6,
-                            'stroke-dasharray': '5 3',
-                            'stroke-opacity': 0.85,
-                        })
-                    );
-                }
-
-                // Cohort-ramp marker if membership grew inside this window
-                if (fullCohortIdx > 0 && fullCohortIdx < samples.length - 1) {
-                    const cx = xFor(samples[fullCohortIdx].ts);
-                    plotG.appendChild(
-                        svgEl('line', {
-                            x1: cx.toFixed(1),
-                            x2: cx.toFixed(1),
-                            y1: PLOT_T,
-                            y2: PLOT_B,
-                            stroke: '#cbd5e1',
-                            'stroke-width': 1,
-                            'stroke-dasharray': '2 3',
-                        })
-                    );
-                    if (!narrow && cx - PAD_L > 44 && (W - PAD_R - cx) > 60) {
-                        const cLbl = svgEl('text', {
-                            x: (cx + 4).toFixed(1),
-                            y: PLOT_T + 10,
-                            'font-size': 9,
-                            fill: '#64748b',
-                        });
-                        cLbl.textContent = `All ${liveItems.length} live`;
-                        plotG.appendChild(cLbl);
-                    }
-                    // Dashed ramp median before full cohort
-                    const rampD = samples
-                        .slice(0, fullCohortIdx + 1)
-                        .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.p50).toFixed(1)}`)
-                        .join(' ');
-                    plotG.appendChild(
-                        svgEl('path', {
-                            d: rampD,
-                            fill: 'none',
-                            stroke: '#111111',
-                            'stroke-width': 2.0,
-                            'stroke-dasharray': '4 3',
-                            'stroke-opacity': 0.52,
-                        })
-                    );
-                    // Solid median from full cohort onward
-                    const solidD = samples
-                        .slice(fullCohortIdx)
-                        .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.p50).toFixed(1)}`)
-                        .join(' ');
-                    plotG.appendChild(
-                        svgEl('path', {
-                            d: solidD,
-                            fill: 'none',
-                            stroke: '#111111',
-                            'stroke-width': 2.3,
-                            'stroke-opacity': 0.9,
-                        })
-                    );
-                } else {
-                    const medD = samples
-                        .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.p50).toFixed(1)}`)
-                        .join(' ');
-                    plotG.appendChild(
-                        svgEl('path', {
-                            d: medD,
-                            fill: 'none',
-                            stroke: '#111111',
-                            'stroke-width': 2.3,
-                            'stroke-opacity': 0.9,
-                        })
-                    );
-                }
+        // The same history line can cross Astra in either direction.
+        if (isDelta) {
+            const gradient = svgEl('linearGradient', {
+                id: 'sentiment', gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: PLOT_T, y2: PLOT_B,
+            });
+            const offset = (yFor(0) - PLOT_T) / PLOT_H;
+            for (const color of [HYPE, DOUBT]) gradient.appendChild(svgEl('stop', { offset, 'stop-color': color }));
+            defs.appendChild(gradient);
+        }
+        if (state.chartView === 'categories') {
+            for (const [section, list] of Map.groupBy(liveItems, (it) => it.section)) {
+                addLine(section, list, 'category');
             }
-
-            // Spotlight lines (pinned claims OR top 5 period movers)
-            spotlight.items.forEach((it, idx) => {
-                const winPts = extractWindowSeries(it, win.tMin, win.tMax);
-                if (winPts.length < 2) return;
-                const coords = winPts.map(([ts, pct]) => [
-                    xFor(ts),
-                    yFor(isDelta ? pct - astraAt(it, ts) : pct),
-                ]);
-                const dVal = it[period.deltaKey];
-                let color;
-                let dash = '';
-                if (spotlight.mode === 'pinned') {
-                    color = COMPARE_PALETTE[idx % COMPARE_PALETTE.length];
-                    dash = COMPARE_DASHES[idx % COMPARE_DASHES.length];
-                } else {
-                    color = dVal !== null && dVal !== undefined
-                        ? (dVal >= DELTA_NEUTRAL ? '#0f766e' : dVal <= -DELTA_NEUTRAL ? '#b91c1c' : '#475569')
-                        : (it.gap <= -GAP_NEUTRAL ? '#b91c1c' : it.gap >= GAP_NEUTRAL ? '#0f766e' : '#475569');
-                }
-                plotG.appendChild(
-                    svgEl('path', {
-                        class: 'overview-line',
-                        'data-id': it.id,
-                        d: buildStepPath(coords),
-                        fill: 'none',
-                        stroke: color,
-                        'stroke-width': 1.85,
-                        'stroke-opacity': 0.88,
-                        'stroke-dasharray': dash,
-                        'stroke-linejoin': 'round',
-                    })
-                );
-                const [ex, ey] = coords[coords.length - 1];
-                plotG.appendChild(
-                    svgEl('circle', {
-                        cx: ex.toFixed(1),
-                        cy: ey.toFixed(1),
-                        r: 3.1,
-                        fill: color,
-                        stroke: '#ffffff',
-                        'stroke-width': 0.9,
-                    })
-                );
-                const badgeTxt = dVal !== null && dVal !== undefined
-                    ? `#${it.id} ${fmtSignedPct(dVal, 0)}`
-                    : `#${it.id} ${fmtSignedPct(it.gap, 0)}`;
-                edgeEntries.push({ id: it.id, y: ey, color, text: badgeTxt });
-                lineMeta.push({ it, color });
-                if (spotlight.mode === 'pinned') {
-                    trayItems.push(it);
-                    trayColors.push(color);
-                }
-            });
-        } else if (state.chartView === 'selected') {
-            spotlight.items.forEach((it, idx) => {
-                const winPts = extractWindowSeries(it, win.tMin, win.tMax);
-                if (winPts.length < 2) return;
-                const color = COMPARE_PALETTE[idx % COMPARE_PALETTE.length];
-                const dash = COMPARE_DASHES[idx % COMPARE_DASHES.length];
-                const coords = winPts.map(([ts, pct]) => [
-                    xFor(ts),
-                    yFor(isDelta ? pct - astraAt(it, ts) : pct),
-                ]);
-                if (!isDelta) {
-                    const ay = yFor(it.astraLatest);
-                    plotG.appendChild(
-                        svgEl('line', {
-                            x1: PAD_L,
-                            x2: W - PAD_R,
-                            y1: ay.toFixed(1),
-                            y2: ay.toFixed(1),
-                            stroke: color,
-                            'stroke-width': 1,
-                            'stroke-dasharray': '3 3',
-                            'stroke-opacity': 0.35,
-                        })
-                    );
-                }
-                plotG.appendChild(
-                    svgEl('path', {
-                        class: 'overview-line',
-                        'data-id': it.id,
-                        d: buildStepPath(coords),
-                        fill: 'none',
-                        stroke: color,
-                        'stroke-width': 2.1,
-                        'stroke-opacity': 0.95,
-                        'stroke-dasharray': dash,
-                        'stroke-linejoin': 'round',
-                    })
-                );
-                const [ex, ey] = coords[coords.length - 1];
-                plotG.appendChild(
-                    svgEl('circle', {
-                        cx: ex.toFixed(1),
-                        cy: ey.toFixed(1),
-                        r: 3.4,
-                        fill: color,
-                        stroke: '#ffffff',
-                        'stroke-width': 1,
-                    })
-                );
-                edgeEntries.push({
-                    id: it.id,
-                    y: ey,
-                    color,
-                    text: `#${it.id} ${isDelta ? fmtSignedPct(it.gap, 0) : fmtPct(it.probability, 0)}`,
-                });
-                lineMeta.push({ it, color });
-                trayItems.push(it);
-                trayColors.push(color);
-            });
         } else {
-            // 'all' lines view (fixed +/-2% neutral color threshold, clean low-alpha background + median)
-            const ordered = liveItems.slice().sort((a, b) => Number(a.volume || 0) - Number(b.volume || 0));
-            for (const it of ordered) {
-                const winPts = extractWindowSeries(it, win.tMin, win.tMax);
-                if (winPts.length < 2) continue;
-                const coords = winPts.map(([ts, pct]) => [
-                    xFor(ts),
-                    yFor(isDelta ? pct - astraAt(it, ts) : pct),
-                ]);
-                const color = it.gap <= -GAP_NEUTRAL ? '#b91c1c' : it.gap >= GAP_NEUTRAL ? '#0f766e' : '#64748b';
-                plotG.appendChild(
-                    svgEl('path', {
-                        class: 'overview-line',
-                        'data-id': it.id,
-                        d: buildStepPath(coords),
-                        fill: 'none',
-                        stroke: color,
-                        'stroke-width': 1.15,
-                        'stroke-opacity': 0.28,
-                        'stroke-linejoin': 'round',
-                    })
-                );
-                lineMeta.push({ it, color });
-            }
-            if (samples.length >= 2) {
-                const medD = samples
-                    .map((s, i) => `${i === 0 ? 'M' : 'L'}${xFor(s.ts).toFixed(1)},${yFor(s.p50).toFixed(1)}`)
-                    .join(' ');
-                plotG.appendChild(
-                    svgEl('path', {
-                        d: medD,
-                        fill: 'none',
-                        stroke: '#111111',
-                        'stroke-width': 2.2,
-                        'stroke-opacity': 0.9,
-                    })
-                );
-            }
+            if (state.chartView === 'summary') addLine('Average', liveItems, 'mean');
+            for (const it of chartItems) addLine(it.displayTitle, [it], 'claim');
         }
 
-        // Right-edge direct labels for spotlight / selected lines
-        if (showEdgeLabels && edgeEntries.length) {
-            const laidOut = layoutEdgeLabels(edgeEntries, PLOT_T + 8, PLOT_B - 4, 13);
-            for (const item of laidOut) {
-                const gLbl = svgEl('g', { class: 'overview-hit', 'data-id': item.id });
-                gLbl.appendChild(
-                    svgEl('line', {
-                        x1: (W - PAD_R + 2).toFixed(1),
-                        x2: (W - PAD_R + 8).toFixed(1),
-                        y1: item.y.toFixed(1),
-                        y2: item.ly.toFixed(1),
-                        stroke: item.color,
-                        'stroke-width': 0.9,
-                        'stroke-opacity': 0.5,
-                    })
-                );
-                const tEl = svgEl('text', {
-                    x: (W - PAD_R + 10).toFixed(1),
-                    y: (item.ly + 3.2).toFixed(1),
-                    'font-size': 9.8,
-                    'font-weight': 600,
-                    fill: item.color,
-                });
-                tEl.textContent = item.text;
-                gLbl.appendChild(tEl);
-                gLbl.addEventListener('mouseenter', () => setHoveredMarket(item.id));
-                gLbl.addEventListener('mouseleave', () => setHoveredMarket(null));
-                gLbl.addEventListener('click', () => jumpToRow(item.id));
-                svg.appendChild(gLbl);
-            }
-        }
-
-        // Interactive crosshair scrub layer
-        const crosshairLine = svgEl('line', {
-            x1: PAD_L,
-            x2: PAD_L,
-            y1: PLOT_T,
-            y2: VOL_B,
-            stroke: '#475569',
-            'stroke-width': 1,
-            'stroke-dasharray': '2 2',
-            visibility: 'hidden',
-            'pointer-events': 'none',
+        const marker = svgEl('circle', { r: 4, stroke: '#fff', 'stroke-width': 1.5, visibility: 'hidden', 'pointer-events': 'none' });
+        const guide = svgEl('line', {
+            y1: PLOT_T, y2: VOL_B, stroke: EQUAL, 'stroke-dasharray': '2 3', 'pointer-events': 'none', visibility: 'hidden',
         });
-        const crosshairDot = svgEl('circle', {
-            cx: PAD_L,
-            cy: PLOT_T,
-            r: 4,
-            fill: '#111111',
-            stroke: '#ffffff',
-            'stroke-width': 1.4,
-            visibility: 'hidden',
-            'pointer-events': 'none',
-        });
-        svg.appendChild(crosshairLine);
-        svg.appendChild(crosshairDot);
-
-        const defaultReadoutText = (() => {
-            if (state.chartView === 'selected') {
-                return state.pinned.size > 0
-                    ? `Comparing ${trayItems.length} pinned claim${trayItems.length === 1 ? '' : 's'} over ${state.range}.`
-                    : `Comparing top ${trayItems.length} recent movers over ${state.range} (no claims pinned yet).`;
-            }
-            if (!lastSample) return 'No active market history in this window.';
-            if (isDelta) {
-                return (
-                    `Median Market \u2212 Astra: ${fmtSignedPct(lastSample.p50, 1)} ` +
-                    `(middle 50%: ${fmtSignedPct(lastSample.p25, 1)} to ${fmtSignedPct(lastSample.p75, 1)}) \u00b7 ` +
-                    `${lastSample.n}/${liveItems.length} claims active`
-                );
-            }
-            return (
-                `Median market probability: ${fmtPct(lastSample.p50, 1)} ` +
-                `(middle 50%: ${fmtPct(lastSample.p25, 1)}\u2013${fmtPct(lastSample.p75, 1)}) vs. median Astra ${fmtPct(lastSample.astraMed, 0)}`
-            );
-        })();
-
-        if (readout) {
-            readout.dataset.defaultText = defaultReadoutText;
-            if (state.hoveredId === null) {
-                readout.classList.remove('has-hover');
-                readout.textContent = defaultReadoutText;
-            }
-        }
-
-        const scrubOverlay = svgEl('rect', {
-            x: PAD_L,
-            y: PLOT_T,
-            width: plotW,
-            height: VOL_B - PLOT_T,
-            fill: 'transparent',
-            style: 'cursor: crosshair;',
-        });
-
-        const handleScrub = (ev) => {
-            const rect = svg.getBoundingClientRect();
-            if (!rect.width) return;
-            const sx = ((ev.clientX - rect.left) / rect.width) * W;
-            const sy = ((ev.clientY - rect.top) / rect.height) * H;
-            const frac = Math.max(0, Math.min(1, (sx - PAD_L) / plotW));
-            const targetTs = win.tMin + frac * win.tSpan;
-
-            // Snap vertical crosshair
-            const cx = xFor(targetTs);
-            crosshairLine.setAttribute('x1', cx.toFixed(1));
-            crosshairLine.setAttribute('x2', cx.toFixed(1));
-            crosshairLine.setAttribute('visibility', 'visible');
-
-            // Check if pointer is close to a spotlight/selected line at targetTs
-            let bestMatch = null;
-            let bestDist = 18;
-            if (lineMeta.length && sy >= PLOT_T - 4 && sy <= PLOT_B + 4) {
-                for (const lm of lineMeta) {
-                    const v = sampleStepAt(lm.it.sparkline, targetTs);
-                    if (v === null) continue;
-                    const yVal = isDelta ? v - astraAt(lm.it, targetTs) : v;
-                    const dy = Math.abs(yFor(yVal) - sy);
-                    if (dy < bestDist) {
-                        bestDist = dy;
-                        bestMatch = { lm, v, yVal };
-                    }
-                }
-            }
-
-            if (bestMatch) {
-                const { lm, v, yVal } = bestMatch;
-                const it = lm.it;
-                crosshairDot.setAttribute('cx', cx.toFixed(1));
-                crosshairDot.setAttribute('cy', yFor(yVal).toFixed(1));
-                crosshairDot.setAttribute('fill', lm.color);
-                crosshairDot.setAttribute('visibility', 'visible');
-                if (readout) {
-                    readout.classList.add('has-hover');
-                    const aVal = astraAt(it, targetTs);
-                    const gapAtT = v - aVal;
-                    readout.textContent =
-                        `${fmtHoverDate(targetTs, win.tSpan)} \u00b7 #${it.id} ${it.displayTitle || it.title} \u00b7 ` +
-                        `Market ${fmtPct(v, 1)} (vs. Astra ${Math.round(aVal)}%: ${fmtSignedPct(gapAtT, 1)})`;
-                }
-                return;
-            }
-
-            // Otherwise show nearest cohort summary sample + bin volume
-            if (samples.length) {
-                let nearest = samples[0];
-                let minDt = Math.abs(samples[0].ts - targetTs);
-                for (let i = 1; i < samples.length; i++) {
-                    const d = Math.abs(samples[i].ts - targetTs);
-                    if (d < minDt) {
-                        minDt = d;
-                        nearest = samples[i];
-                    }
-                }
-                crosshairDot.setAttribute('cx', xFor(nearest.ts).toFixed(1));
-                crosshairDot.setAttribute('cy', yFor(nearest.p50).toFixed(1));
-                crosshairDot.setAttribute('fill', '#111111');
-                crosshairDot.setAttribute('visibility', 'visible');
-
-                let binVol = 0;
-                const binKey = Math.floor(targetTs / volObj.binMs) * volObj.binMs;
-                for (const b of volObj.bins) {
-                    if (b.ts === binKey) {
-                        binVol = b.vol;
-                        break;
-                    }
-                }
-                if (readout) {
-                    readout.classList.add('has-hover');
-                    readout.textContent = '';
-                    const lead = isDelta
-                        ? `${fmtHoverDate(nearest.ts, win.tSpan)} \u00b7 Median ${fmtSignedPct(nearest.p50, 1)} (IQR ${fmtSignedPct(nearest.p25, 1)} to ${fmtSignedPct(nearest.p75, 1)}) \u00b7 ${nearest.n}/${liveItems.length} active`
-                        : `${fmtHoverDate(nearest.ts, win.tSpan)} \u00b7 Median ${fmtPct(nearest.p50, 1)} (IQR ${fmtPct(nearest.p25, 1)}\u2013${fmtPct(nearest.p75, 1)}) \u00b7 ${nearest.n}/${liveItems.length} active`;
-                    readout.appendChild(document.createTextNode(lead));
-                    if (binVol > 0) {
-                        readout.appendChild(document.createTextNode(' \u00b7 '));
-                        appendMana(readout, binVol);
-                        readout.appendChild(document.createTextNode(` ${volObj.label.toLowerCase()}`));
-                    }
-                }
-            }
-        };
-
-        scrubOverlay.addEventListener('pointermove', handleScrub);
-        scrubOverlay.addEventListener('pointerdown', handleScrub);
-        scrubOverlay.addEventListener('pointerleave', () => {
-            crosshairLine.setAttribute('visibility', 'hidden');
-            crosshairDot.setAttribute('visibility', 'hidden');
-            if (readout && state.hoveredId === null) {
-                readout.classList.remove('has-hover');
-                readout.textContent = readout.dataset.defaultText || '';
-            }
-        });
-        svg.appendChild(scrubOverlay);
-
+        svg.append(guide, marker);
         wrap.appendChild(svg);
-        renderSelectedTray(trayItems, trayColors, period);
-        applyHoverHighlight();
-    }
-
-    function setHoveredMarket(id) {
-        if (state.hoveredId === id) return;
-        state.hoveredId = id;
-        applyHoverHighlight();
-    }
-
-    function applyHoverHighlight() {
-        const id = state.hoveredId;
-        const readout = document.getElementById('overview-readout');
-
-        document.querySelectorAll('#overview-chart-wrap .overview-line').forEach((path) => {
-            const pid = Number(path.dataset.id);
-            if (id === null) {
-                path.style.opacity = '';
-                path.style.strokeWidth = '';
-            } else if (pid === id) {
-                path.style.opacity = '1';
-                path.style.strokeWidth = '2.9';
-            } else {
-                path.style.opacity = '0.16';
-            }
-        });
-
-        document.querySelectorAll('#markets-tbody tr[data-id]').forEach((tr) => {
-            tr.classList.toggle('row-highlight', id !== null && Number(tr.dataset.id) === id);
-        });
-        document.querySelectorAll('.mover-item[data-id]').forEach((li) => {
-            li.classList.toggle('mover-hover', id !== null && Number(li.dataset.id) === id);
-        });
-
-        if (!readout) return;
-        if (id !== null && state.data) {
-            const it = state.data.items.find((x) => x.id === id);
-            if (it) {
-                const period = getPeriodSpec();
-                const dVal = it[period.deltaKey];
-                readout.classList.add('has-hover');
-                readout.textContent = '';
-                readout.appendChild(
-                    document.createTextNode(
-                        `#${it.id} ${it.displayTitle || it.title} \u00b7 Astra ${Math.round(it.astraLatest)}% \u2192 Market ${fmtPct(it.probability, 1)} (${fmtSignedPct(it.gap, 1)})` +
-                        (dVal !== null && dVal !== undefined ? ` \u00b7 ${period.deltaLabel} ${fmtSignedPct(dVal, 1)}` : '') +
-                        ' \u00b7 '
-                    )
-                );
-                appendMana(readout, it.volume);
-                readout.appendChild(document.createTextNode(` vol \u00b7 ${it.traders} traders`));
-                return;
-            }
+        const tooltip = chartTooltip(wrap);
+        function clearHighlight() {
+            tooltip.hide();
+            marker.setAttribute('visibility', 'hidden');
+            guide.setAttribute('visibility', 'hidden');
+            setHoveredMarket(null);
+            plotG.querySelector('.active-line')?.classList.remove('active-line');
         }
-        readout.classList.remove('has-hover');
-        if (readout.dataset.defaultText) readout.textContent = readout.dataset.defaultText;
+        function inspect(line, index, x) {
+            const pt = line.series[index];
+            const y = line.points[index][1];
+            const at = win.tMin + (x - PAD_L) * win.tSpan / plotW;
+            const loc = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());
+            const title = line.item ? line.title : `${line.title} · ${pt.n} prediction${pt.n === 1 ? '' : 's'}`;
+            tooltip.show(loc.x, loc.y, title, `${fmtHoverDate(at, win.tSpan)} · ${marketDetail(pt.price, pt.astra, pt.gap)}`);
+            marker.setAttribute('cx', x);
+            marker.setAttribute('cy', y);
+            marker.setAttribute('fill', line.average ? '#222b36' : sentiment(pt.gap).color);
+            marker.setAttribute('visibility', 'visible');
+            guide.setAttribute('x1', x);
+            guide.setAttribute('x2', x);
+            guide.setAttribute('visibility', 'visible');
+            setHoveredMarket(line.item ? line.item.id : null);
+            plotG.querySelector('.active-line')?.classList.remove('active-line');
+            line.path.classList.add('active-line');
+        }
+        // Measure distance to both horizontal prices and vertical trades, including coincident trades.
+        function scrub(event) {
+            const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+            let nearest;
+            let distance = event.pointerType === 'touch' ? 18 : 8;
+            for (const line of lines) {
+                for (let i = 0; i < line.points.length; i++) {
+                    const [px, py] = line.points[i];
+                    if (px > x + distance) break;
+                    const next = line.points[i + 1];
+                    const end = next ? next[0] : px;
+                    if (end < x - distance) continue;
+                    const sx = Math.min(end, Math.max(x, px));
+                    const dy = next && (y - py) * (y - next[1]) <= 0 ? Math.abs(x - end) : Infinity;
+                    const dx = Math.hypot(sx - x, py - y);
+                    const d = Math.min(dx, dy);
+                    if (d <= distance) {
+                        nearest = { line, index: dy <= dx ? i + 1 : i, sx: dy <= dx ? end : sx };
+                        distance = d;
+                    }
+                }
+            }
+            if (nearest) inspect(nearest.line, nearest.index, nearest.sx);
+            else clearHighlight();
+        }
+        svg.addEventListener('pointermove', scrub);
+        svg.addEventListener('pointerdown', scrub);
+        svg.addEventListener('pointerleave', (ev) => {
+            if (ev.pointerType !== 'touch') clearHighlight();
+        });
+        for (const line of lines) {
+            line.path.addEventListener('focus', () => inspect(line, line.points.length - 1, W - PAD_R));
+            line.path.addEventListener('blur', clearHighlight);
+            line.path.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape') clearHighlight();
+                if (line.item && event.key === 'Enter') jumpToRow(line.item.id);
+            });
+        }
     }
 
     function jumpToRow(id) {
@@ -1925,16 +1282,35 @@
         renderAll();
     }
 
-    // Tracking side rail: Biggest moves | Categories
+    // Prices arrive in tenths of a percentage point. Sum integers so exact ties stay ties.
+    function average(items, field) {
+        if (!items.length) return null;
+        return items.reduce((sum, it) => sum + Math.round(it[field] * 10), 0) / (10 * items.length);
+    }
+
+    function categoryRows(live) {
+        const { change, volume } = WINDOWS[state.range];
+        const rows = [];
+        for (const [sec, items] of Map.groupBy(live, (it) => it.section)) {
+            const moved = items.filter((it) => Number.isFinite(it[change]));
+            rows.push({
+                sec, n: items.length,
+                avgA: average(items, 'astraLatest'),
+                avgM: average(items, 'probability'),
+                avgG: average(items, 'gap'),
+                avgD: average(moved, change),
+                nD: moved.length,
+                vol: items.reduce((sum, it) => sum + it[volume], 0),
+            });
+        }
+        return rows.sort((a, b) => a.avgG - b.avgG);
+    }
+
     function renderRail(visibleAll) {
         const body = document.getElementById('rail-body');
-        const meta = document.getElementById('rail-meta');
-        const moversTab = document.getElementById('rail-movers-tab');
-        if (!body) return;
-
         const liveVis = visibleAll.filter((it) => it.live);
-        const period = getPeriodSpec(liveVis);
-        if (moversTab) moversTab.textContent = `Biggest moves (${period.deltaLabel})`;
+        const period = WINDOWS[state.range];
+        document.getElementById('rail-movers-tab').textContent = `Biggest moves (${period.label})`;
 
         document.querySelectorAll('.pill[data-rail-tab]').forEach((btn) => {
             btn.classList.toggle('active', btn.dataset.railTab === state.railTab);
@@ -1943,31 +1319,13 @@
         body.textContent = '';
 
         if (state.railTab === 'categories') {
-            const allLive = state.data.items.filter((it) => it.live);
-            const bySec = new Map();
-            for (const it of allLive) {
-                let e = bySec.get(it.section);
-                if (!e) {
-                    e = { sec: it.section, n: 0, sumG: 0, sumD: 0, nD: 0, vol: 0 };
-                    bySec.set(it.section, e);
-                }
-                e.n++;
-                e.sumG += Number(it.gap || 0);
-                if (it[period.deltaKey] !== null && it[period.deltaKey] !== undefined) {
-                    e.sumD += Number(it[period.deltaKey]);
-                    e.nD++;
-                }
-                e.vol += Number(it[period.volKey] || 0);
-            }
-            const rows = Array.from(bySec.values()).sort((a, b) => a.sumG / a.n - b.sumG / b.n);
-            if (meta) meta.textContent = `${rows.length} categories`;
-
+            const rows = categoryRows(liveVis);
             const table = document.createElement('table');
             table.className = 'rail-cat-table';
             table.setAttribute('aria-label', 'Category summary filter');
             const thead = document.createElement('thead');
             const htr = document.createElement('tr');
-            for (const [txt, cls] of [['Category', ''], ['N', 'num'], ['Gap', 'num'], [`${period.deltaLabel} \u0394`, 'num']]) {
+            for (const [txt, cls] of [['Category', ''], ['N', 'num'], ['Doubt/Hype', 'num'], [state.range === 'all' ? 'Δ launch' : `${period.label} Δ`, 'num']]) {
                 const th = document.createElement('th');
                 if (cls) th.className = cls;
                 th.textContent = txt;
@@ -1978,8 +1336,7 @@
 
             const tbody = document.createElement('tbody');
             for (const r of rows) {
-                const avgG = r.sumG / r.n;
-                const avgD = r.nD ? r.sumD / r.nD : null;
+                const { avgD } = r;
                 const tr = document.createElement('tr');
                 if (state.sections.has(r.sec)) tr.className = 'row-selected';
                 tr.title = state.sections.has(r.sec) ? `Remove ${r.sec} filter` : `Filter by ${r.sec}`;
@@ -1994,16 +1351,14 @@
                 tdN.textContent = String(r.n);
                 tr.appendChild(tdN);
 
-                const tdG = document.createElement('td');
-                tdG.className = 'num ' + (avgG <= -GAP_NEUTRAL ? 'gap-neg' : avgG >= GAP_NEUTRAL ? 'gap-pos' : 'gap-zero');
-                tdG.textContent = fmtSignedPct(avgG, 1);
-                tr.appendChild(tdG);
+                tr.appendChild(comparisonCell(r.avgG, r.avgM, r.avgA));
 
                 const tdD = document.createElement('td');
                 tdD.className = 'num ' + (
                     avgD === null ? 'cell-muted' : avgD <= -DELTA_NEUTRAL ? 'gap-neg' : avgD >= DELTA_NEUTRAL ? 'gap-pos' : 'gap-zero'
                 );
                 tdD.textContent = avgD === null ? '\u2014' : fmtSignedPct(avgD, 1);
+                tdD.title = `${r.nD} of ${r.n} markets have a ${period.label} baseline`;
                 tr.appendChild(tdD);
 
                 tbody.appendChild(tr);
@@ -2014,23 +1369,13 @@
         }
 
         // Biggest movers list
-        const withDelta = liveVis.filter((it) => it[period.deltaKey] !== null && it[period.deltaKey] !== undefined);
-        const movers = withDelta
-            .filter((it) => Math.abs(it[period.deltaKey]) >= DELTA_NEUTRAL)
-            .sort((a, b) => Math.abs(b[period.deltaKey]) - Math.abs(a[period.deltaKey]) || Number(b[period.volKey] || 0) - Number(a[period.volKey] || 0))
-            .slice(0, 6);
-
-        if (meta) {
-            meta.textContent = `${withDelta.length}/${liveVis.length} w/ ${period.deltaLabel} base`;
-            if (period.baselineNote) meta.title = period.baselineNote;
-        }
-
+        const movers = biggestMovers(liveVis);
         if (!movers.length) {
             const empty = document.createElement('div');
             empty.className = 'rail-empty';
-            empty.textContent = withDelta.length === 0
-                ? `No markets have a full ${period.deltaLabel} baseline yet.`
-                : `No claims moved \u2265${DELTA_NEUTRAL}% in the last ${period.deltaLabel}.`;
+            empty.textContent = liveVis.some((it) => Number.isFinite(it[period.change]))
+                ? 'No price changes in this window.'
+                : 'No markets have a full baseline for this window.';
             body.appendChild(empty);
             return;
         }
@@ -2038,37 +1383,21 @@
         const ul = document.createElement('ul');
         ul.className = 'mover-list';
         for (const it of movers) {
-            const dVal = Number(it[period.deltaKey]);
+            const dVal = it[period.change];
             const li = document.createElement('li');
             li.className = 'mover-item';
             li.dataset.id = String(it.id);
             li.addEventListener('mouseenter', () => setHoveredMarket(it.id));
             li.addEventListener('mouseleave', () => setHoveredMarket(null));
 
-            const pinBtn = document.createElement('button');
-            pinBtn.type = 'button';
-            const isPinned = state.pinned.has(it.id);
-            pinBtn.className = 'pin-btn' + (isPinned ? ' is-pinned' : '');
-            pinBtn.textContent = isPinned ? '\u2605' : '\u2606';
-            pinBtn.title = isPinned ? `Unpin #${it.id}` : `Pin #${it.id} to chart`;
-            pinBtn.setAttribute('aria-label', pinBtn.title);
-            pinBtn.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                togglePin(it.id);
-            });
-            li.appendChild(pinBtn);
-
+            li.appendChild(pinButton(it));
             const main = document.createElement('div');
             main.className = 'mover-main';
-            const idSpan = document.createElement('span');
-            idSpan.className = 'mover-id';
-            idSpan.textContent = `#${it.id}`;
-            main.appendChild(idSpan);
             const a = document.createElement('a');
             a.href = it.url;
             a.target = '_blank';
             a.rel = 'noopener';
-            a.textContent = it.displayTitle || it.title;
+            a.textContent = it.displayTitle;
             main.appendChild(a);
             li.appendChild(main);
 
@@ -2076,34 +1405,37 @@
             nums.className = 'mover-nums';
             const del = document.createElement('span');
             del.className = 'mover-delta ' + (dVal > 0 ? 'gap-pos' : 'gap-neg');
-            del.textContent = (dVal > 0 ? '\u25b2 ' : '\u25bc ') + Math.abs(dVal).toFixed(1) + '%';
-            const now = document.createElement('span');
-            now.className = 'mover-now';
-            now.textContent = `now ${fmtPct(it.probability, 1)}`;
+            del.textContent = (dVal > 0 ? '\u25b2 ' : '\u25bc ') + Math.abs(dVal).toFixed(1) + ' pts';
             nums.appendChild(del);
-            nums.appendChild(now);
             li.appendChild(nums);
 
             ul.appendChild(li);
         }
         body.appendChild(ul);
+        if (movers.length > FEATURED_MOVES) {
+            const rest = document.createElement('details');
+            const label = document.createElement('summary');
+            label.textContent = `More moves (${movers.length - FEATURED_MOVES})`;
+            const more = document.createElement('ul');
+            more.className = 'mover-list';
+            more.append(...Array.from(ul.children).slice(FEATURED_MOVES));
+            rest.append(label, more);
+            body.appendChild(rest);
+        }
     }
 
     // Sorting & filtering
-    function getSortValue(item, field, period) {
-        if (field === 'periodChangeAbs') {
-            const v = item[period.deltaKey];
-            return v === null || v === undefined ? null : Math.abs(Number(v));
-        }
-        if (field === 'periodVolume') {
-            return item[period.volKey];
+    function getSortValue(item, field) {
+        if (field === 'title') return item.displayTitle;
+        if (field === 'change24hAbs') {
+            return Number.isFinite(item.change24h) ? Math.abs(item.change24h) : null;
         }
         return item[field];
     }
 
-    function compareField(a, b, field, dir, period) {
-        const av = getSortValue(a, field, period);
-        const bv = getSortValue(b, field, period);
+    function compareField(a, b, field, dir) {
+        const av = getSortValue(a, field);
+        const bv = getSortValue(b, field);
         const aMissing = av === null || av === undefined;
         const bMissing = bv === null || bv === undefined;
         if (aMissing && bMissing) return 0;
@@ -2119,20 +1451,20 @@
         return dir === 'asc' ? cmp : -cmp;
     }
 
-    function sortItems(items, period) {
+    function sortItems(items) {
         return items.slice().sort((a, b) => {
             if (
                 a.live !== b.live &&
                 state.sorts[0] &&
-                !['id', 'astraLatest', 'section', 'title'].includes(state.sorts[0].field)
+                !['astraLatest', 'section', 'title'].includes(state.sorts[0].field)
             ) {
                 return a.live ? -1 : 1;
             }
             for (const spec of state.sorts) {
-                const cmp = compareField(a, b, spec.field, spec.dir, period);
+                const cmp = compareField(a, b, spec.field, spec.dir);
                 if (cmp !== 0) return cmp;
             }
-            return a.id - b.id;
+            return a.displayTitle.localeCompare(b.displayTitle);
         });
     }
 
@@ -2141,14 +1473,12 @@
         const q = state.query.trim().toLowerCase();
         return state.data.items.filter((item) => {
             if (!state.showUnlaunched && !item.live) return false;
-            if (state.statusFilter === 'open' && item.isResolved) return false;
-            if (state.statusFilter === 'resolved' && !item.isResolved) return false;
+            if (state.statusFilter !== 'all' && item.status !== state.statusFilter) return false;
             if (state.pinnedOnly && !state.pinned.has(item.id)) return false;
             if (state.sections.size > 0 && !state.sections.has(item.section)) return false;
             if (q) {
                 const hay = (
-                    `#${item.id} ` +
-                    (item.displayTitle || item.title) + ' ' +
+                    item.displayTitle + ' ' +
                     item.title + ' ' +
                     item.verbatim + ' ' +
                     item.section + ' ' +
@@ -2182,11 +1512,6 @@
             return;
         }
         bar.hidden = false;
-        const lbl = document.createElement('span');
-        lbl.className = 'filter-chip-label';
-        lbl.textContent = 'Active:';
-        bar.appendChild(lbl);
-
         for (const sec of Array.from(state.sections).sort((a, b) => a.localeCompare(b))) {
             const btn = document.createElement('button');
             btn.type = 'button';
@@ -2268,129 +1593,48 @@
         bar.appendChild(clr);
     }
 
-    function updateFreshnessDisplay() {
-        const el = document.getElementById('stat-updated');
-        if (!el || !state.data) return;
-        const age = fmtRelativeAge(state.data.generatedAtMs, Date.now());
-        el.textContent = `${fmtTimestamp(state.data.generatedAt)} (${age} ago)`;
-    }
-
     function renderSummary(visible) {
         const s = state.data.summary;
-        const liveVis = visible.filter((it) => it.live);
-        const openVis = liveVis.filter((it) => !it.isResolved);
-        const resolvedVis = liveVis.filter((it) => it.isResolved);
-        const filtered = state.sections.size > 0 || state.query.trim().length > 0 || state.statusFilter !== 'all' || state.pinnedOnly;
-        const period = getPeriodSpec(liveVis);
-        const nowMs = state.data.generatedAtMs || Date.now();
-
-        // Card 1: Claims status & recent trading breadth
-        const traded24h = liveVis.filter((it) => it.lastBetTime && it.lastBetTime >= nowMs - DAY_MS).length;
-        const claimsEl = document.getElementById('stat-claims');
-        const claimsSubEl = document.getElementById('stat-claims-sub');
-        if (claimsEl) {
-            claimsEl.textContent = filtered
-                ? `${liveVis.length} of ${s.liveCount}`
-                : `${openVis.length} open`;
-        }
-        if (claimsSubEl) {
-            claimsSubEl.textContent = `${resolvedVis.length} resolved \u00b7 ${traded24h} traded in 24h`;
+        const live = visible.filter((it) => it.live);
+        const open = live.filter((it) => it.status === 'open');
+        const period = WINDOWS[state.range];
+        const claims = document.getElementById('stat-claims');
+        claims.textContent = `${open.length} Open Prediction${open.length === 1 ? '' : 's'}`;
+        for (const status of ['closed', 'resolved']) {
+            const count = live.filter((it) => it.status === status).length;
+            const label = document.getElementById(`stat-${status}`);
+            label.hidden = count === 0;
+            label.textContent = count ? `${count} ${status}` : '';
+            document.querySelector(`[data-status="${status}"]`).hidden = !s[status + 'Count'];
         }
 
-        // Card 2: Market - Astra (average + median, open markets)
-        const openGaps = openVis.map((it) => Number(it.gap || 0)).sort((a, b) => a - b);
-        const avgGap = openGaps.length ? openGaps.reduce((a, b) => a + b, 0) / openGaps.length : null;
-        const medGap = percentile(openGaps, 0.5);
-        const belowCnt = openGaps.filter((g) => g <= -GAP_NEUTRAL).length;
-        const aboveCnt = openGaps.filter((g) => g >= GAP_NEUTRAL).length;
+        const vol = document.getElementById('stat-volume');
+        vol.replaceChildren();
+        appendMana(vol, live.reduce((sum, it) => sum + it[period.volume], 0));
+        document.getElementById('label-volume').textContent = state.range === 'all' ? 'volume' : `${state.range} volume`;
+        const traders = new Set(live.flatMap((it) => it.traderIdx)).size;
+        const positions = live.reduce((sum, it) => sum + it.openTraders, 0);
+        document.getElementById('stat-traders').textContent = `${traders.toLocaleString('en-US')} trader${traders === 1 ? '' : 's'}`;
+        document.getElementById('stat-positions').textContent = `${positions.toLocaleString('en-US')} position${positions === 1 ? '' : 's'}`;
 
-        const gapEl = document.getElementById('stat-gap');
-        const gapSubEl = document.getElementById('stat-gap-sub');
-        if (gapEl) {
-            gapEl.textContent = avgGap === null ? '\u2014' : `${fmtSignedPct(avgGap, 1)} avg`;
-            gapEl.className = 'kpi-value ' + (
-                avgGap !== null && avgGap <= -GAP_NEUTRAL ? 'gap-neg' : avgGap !== null && avgGap >= GAP_NEUTRAL ? 'gap-pos' : ''
-            );
-            gapEl.title = avgGap === null
-                ? 'No open claims in filter'
-                : `Mean (Market \u2212 Astra) = ${fmtSignedPct(avgGap, 1)}; median = ${fmtSignedPct(medGap, 1)} across ${openVis.length} open claims.`;
-        }
-        if (gapSubEl) {
-            gapSubEl.textContent = medGap === null
-                ? 'No open claims'
-                : `Median ${fmtSignedPct(medGap, 1)} \u00b7 ${belowCnt} below, ${aboveCnt} above`;
-        }
-
-        // Card 3: Period volume & significant movers
-        const periodVol = liveVis.reduce((acc, it) => acc + Number(it[period.volKey] || 0), 0);
-        const totalVol = liveVis.reduce((acc, it) => acc + Number(it.volume || 0), 0);
-        const moved5 = openVis.filter(
-            (it) => it[period.deltaKey] !== null && it[period.deltaKey] !== undefined && Math.abs(it[period.deltaKey]) >= 5.0
-        ).length;
-
-        const volLbl = document.getElementById('label-volume');
-        const volEl = document.getElementById('stat-volume');
-        const volSubEl = document.getElementById('stat-volume-sub');
-        if (volLbl) volLbl.textContent = period.kpiVolLabel;
-        if (volEl) {
-            volEl.textContent = '';
-            appendMana(volEl, periodVol);
-        }
-        if (volSubEl) {
-            volSubEl.textContent = '';
-            const vol24 = liveVis.reduce((acc, it) => acc + Number(it.vol24h || 0), 0);
-            if (state.range === 'all' || (state.range !== '24h' && Math.abs(periodVol - totalVol) < 1)) {
-                appendMana(volSubEl, vol24);
-                volSubEl.appendChild(document.createTextNode(` in 24h \u00b7 ${moved5} moved \u22655%`));
-            } else {
-                volSubEl.appendChild(document.createTextNode(`${moved5} moved \u22655% (${period.deltaLabel}) \u00b7 `));
-                appendMana(volSubEl, totalVol);
-                volSubEl.appendChild(document.createTextNode(' total'));
-            }
-        }
-
-        // Card 4: Unique traders & open positions (with all-time + liquidity context)
-        let uniqueCount;
-        let openPos;
-        let sumEntries = 0;
-        let totalLiq = 0;
-        if (!filtered && typeof s.uniqueTraders === 'number') {
-            uniqueCount = s.uniqueTraders;
-            openPos = typeof s.openPositions === 'number' ? s.openPositions : s.sumTraders;
-            sumEntries = s.sumTraders;
-            totalLiq = s.totalLiquidity;
+        const heading = document.getElementById('stat-gap');
+        heading.replaceChildren();
+        if (open.length) {
+            const mean = average(open, 'gap');
+            const tag = document.createElement('strong');
+            tag.className = sentiment(mean).cls;
+            tag.textContent = sentiment(mean).name;
+            const magnitude = Math.abs(mean);
+            const points = magnitude < 0.05 ? 'less than 0.1' : magnitude.toFixed(1);
+            const unit = points === '1.0' ? 'point' : 'points';
+            const difference = mean === 0 ? 'match Astra' :
+                `average ${points} percentage ${unit} ${mean > 0 ? 'above' : 'below'} Astra`;
+            heading.append(tag, ` · Market prices ${difference}`);
+            heading.title = `Equal weight per open prediction (${open.length} of ${s.openCount})`;
         } else {
-            const uniq = new Set();
-            let oPos = 0;
-            for (const it of liveVis) {
-                for (const idx of it.traderIdx || []) uniq.add(idx);
-                sumEntries += Number(it.traders || 0);
-                oPos += Number(it.openTraders || 0);
-                totalLiq += Number(it.liquidity || 0);
-            }
-            uniqueCount = uniq.size;
-            openPos = oPos;
+            heading.textContent = 'Market history';
+            heading.removeAttribute('title');
         }
-
-        const tradersEl = document.getElementById('stat-traders');
-        const posEl = document.getElementById('stat-positions');
-        const tradersSubEl = document.getElementById('stat-traders-sub');
-        if (tradersEl) {
-            tradersEl.textContent = Number(uniqueCount).toLocaleString('en-US');
-            tradersEl.title = `${uniqueCount} distinct Manifold accounts across these markets`;
-        }
-        if (posEl) {
-            posEl.textContent = Number(openPos).toLocaleString('en-US');
-            posEl.title = `${openPos} currently open trader-market positions (${sumEntries} all-time participations including exited positions)`;
-        }
-        if (tradersSubEl) {
-            tradersSubEl.textContent = '';
-            tradersSubEl.appendChild(document.createTextNode(`${sumEntries} all-time \u00b7 `));
-            appendMana(tradersSubEl, totalLiq);
-            tradersSubEl.appendChild(document.createTextNode(' liq'));
-        }
-
-        updateFreshnessDisplay();
 
         // Hide dead controls when not applicable
         const unlaunched = s.totalCount - s.liveCount;
@@ -2418,19 +1662,9 @@
         }
 
         const scopeCount = document.getElementById('scope-count');
-        if (scopeCount) {
-            scopeCount.textContent = `${visible.length} of ${s.liveCount} claims`;
-        }
-        const tableScope = document.getElementById('table-scope');
-        if (tableScope) {
-            tableScope.textContent = `${visible.length} of ${s.liveCount}` + (state.pinned.size ? ` \u00b7 ${state.pinned.size} pinned` : '');
-        }
-        const covNote = document.getElementById('coverage-note');
-        if (covNote) {
-            covNote.textContent =
-                `${s.openCount ?? s.liveCount} open, ${s.resolvedCount ?? 0} resolved \u00b7 ` +
-                `${s.uniqueTraders} unique traders (${s.openPositions ?? s.sumTraders} open positions, ${s.sumTraders} all-time).`;
-        }
+        const total = state.showUnlaunched ? s.totalCount : s.liveCount;
+        scopeCount.hidden = visible.length === total;
+        scopeCount.textContent = scopeCount.hidden ? '' : `${visible.length} of ${total}`;
     }
 
     function populateSectionPicker() {
@@ -2457,7 +1691,7 @@
         select.value = '';
     }
 
-    function renderControlStates(period) {
+    function renderControlStates() {
         document.querySelectorAll('.pill[data-range]').forEach((btn) => {
             btn.classList.toggle('active', btn.dataset.range === state.range);
         });
@@ -2485,20 +1719,8 @@
             table.classList.toggle('mobile-compact', state.mobileCols === 'compact');
         }
 
-        // Dynamic period labels on table headers
-        const thChg = document.getElementById('th-change');
-        if (thChg) {
-            thChg.firstChild.textContent = `${period.deltaLabel} \u0394`;
-            thChg.title = period.baselineNote || `Signed probability change over last ${period.deltaLabel}`;
-        }
-        const thSpark = document.getElementById('th-spark');
-        if (thSpark) {
-            thSpark.textContent = `Market history (${state.range})`;
-        }
-        const thVol = document.getElementById('th-volume');
-        if (thVol) {
-            thVol.firstChild.textContent = period.volLabel;
-        }
+        document.getElementById('th-spark').textContent =
+            state.range === 'all' ? 'Market history' : `History (${state.range})`;
 
         // Primary-only sort arrow (no cryptic secondary "2v" badge)
         const primary = state.sorts[0];
@@ -2521,9 +1743,8 @@
         const tbody = document.getElementById('markets-tbody');
         if (!tbody) return;
         const liveVis = visibleRaw.filter((it) => it.live);
-        const period = getPeriodSpec(liveVis);
         const win = getChartWindow(liveVis.length ? liveVis : state.data.items.filter((i) => i.live));
-        const visible = sortItems(visibleRaw, period);
+        const visible = sortItems(visibleRaw);
         const nowMs = state.data.generatedAtMs || Date.now();
 
         tbody.textContent = '';
@@ -2531,7 +1752,7 @@
         if (!visible.length) {
             const tr = document.createElement('tr');
             const td = document.createElement('td');
-            td.colSpan = 12;
+            td.colSpan = tbody.closest('table').tHead.rows[0].cells.length;
             td.className = 'empty-row';
             td.textContent = 'No predictions match the current filter.';
             tr.appendChild(td);
@@ -2539,7 +1760,7 @@
             return;
         }
 
-        const maxVol = Math.max(1, ...visible.map((it) => Number(it[period.volKey] || 0)));
+        const maxVol = Math.max(1, ...visible.map((it) => Number(it.volume || 0)));
 
         for (const item of visible) {
             const tr = document.createElement('tr');
@@ -2551,31 +1772,13 @@
                 tr.addEventListener('mouseenter', () => setHoveredMarket(item.id));
                 tr.addEventListener('mouseleave', () => setHoveredMarket(null));
             }
-            const label = item.displayTitle || item.title;
+            const label = item.displayTitle;
 
             // Pin button
             const tdPin = document.createElement('td');
             tdPin.className = 'center col-cell-pin';
-            if (item.live) {
-                const pinBtn = document.createElement('button');
-                pinBtn.type = 'button';
-                pinBtn.className = 'pin-btn' + (isPinned ? ' is-pinned' : '');
-                pinBtn.textContent = isPinned ? '\u2605' : '\u2606';
-                pinBtn.title = isPinned ? `Unpin #${item.id}` : `Pin #${item.id} to chart`;
-                pinBtn.setAttribute('aria-label', pinBtn.title);
-                pinBtn.addEventListener('click', (ev) => {
-                    ev.stopPropagation();
-                    togglePin(item.id);
-                });
-                tdPin.appendChild(pinBtn);
-            }
+            if (item.live) tdPin.appendChild(pinButton(item));
             tr.appendChild(tdPin);
-
-            // #
-            const tdId = document.createElement('td');
-            tdId.className = 'num cell-id col-cell-id';
-            tdId.textContent = String(item.id);
-            tr.appendChild(tdId);
 
             // Prediction (regular weight, never bold)
             const tdPred = document.createElement('td');
@@ -2651,37 +1854,26 @@
             }
             tr.appendChild(tdMarket);
 
-            // Gap (Market - Astra)
-            const tdGap = document.createElement('td');
-            tdGap.className = 'num cell-gap col-cell-gap';
-            if (!item.live) {
-                tdGap.classList.add('cell-muted');
-                tdGap.textContent = '\u2014';
-            } else {
-                tdGap.textContent = fmtSignedPct(item.gap, 1);
-                if (item.gap <= -GAP_NEUTRAL) tdGap.classList.add('gap-neg');
-                else if (item.gap >= GAP_NEUTRAL) tdGap.classList.add('gap-pos');
-                else tdGap.classList.add('gap-zero');
-                tdGap.title = `Market (${item.probability}%) \u2212 Astra (${item.astraLatest}%)`;
-            }
+            const tdGap = comparisonCell(item.gap, item.probability, item.astraLatest);
+            tdGap.classList.add('col-cell-gap');
             tr.appendChild(tdGap);
 
             // Period Change (honest null -> dash with launch timestamp tooltip)
             const tdChg = document.createElement('td');
             tdChg.className = 'num cell-chg col-cell-chg';
-            const dVal = item[period.deltaKey];
+            const dVal = item.change24h;
             if (!item.live || dVal === null || dVal === undefined) {
                 tdChg.classList.add('cell-muted');
                 tdChg.textContent = '\u2014';
                 if (item.live && item.createdTime) {
-                    tdChg.title = `Launched ${fmtTimestamp(new Date(item.createdTime).toISOString())} (younger than ${period.deltaLabel} baseline)`;
+                    tdChg.title = `Launched ${fmtTimestamp(new Date(item.createdTime).toISOString())} (younger than 24h)`;
                 }
             } else {
                 tdChg.textContent = fmtSignedPct(dVal, 1);
                 if (dVal <= -DELTA_NEUTRAL) tdChg.classList.add('gap-neg');
                 else if (dVal >= DELTA_NEUTRAL) tdChg.classList.add('gap-pos');
                 else tdChg.classList.add('gap-zero');
-                tdChg.title = `Probability change over last ${period.deltaLabel}`;
+                tdChg.title = 'Probability change over the last 24 hours';
             }
             tr.appendChild(tdChg);
 
@@ -2700,10 +1892,10 @@
             }
             tr.appendChild(tdTraders);
 
-            // Period / Lifetime Volume
+            // Lifetime volume, independent of the chart window
             const tdVol = document.createElement('td');
             tdVol.className = (item.live ? 'num vol-cell' : 'num cell-muted') + ' col-cell-volume';
-            const volVal = Number(item[period.volKey] || 0);
+            const volVal = item.volume;
             if (item.live) {
                 const wrap = document.createElement('span');
                 wrap.className = 'vol-wrap';
@@ -2719,9 +1911,6 @@
                 appendMana(txt, volVal);
                 wrap.appendChild(txt);
                 tdVol.appendChild(wrap);
-                if (period.volKey !== 'volume') {
-                    tdVol.title = `${period.volLabel}: ${fmtManaPlain(volVal)} (all-time: ${fmtManaPlain(item.volume)})`;
-                }
             } else {
                 tdVol.textContent = '\u2014';
             }
@@ -2743,34 +1932,12 @@
         }
     }
 
-    function renderCategoryBreakdown() {
+    function renderCategoryBreakdown(visible) {
         const tbody = document.getElementById('cat-breakdown-tbody');
+        document.getElementById('category-volume').textContent = state.range === 'all' ? 'Volume' : `${state.range} vol`;
         if (!tbody || !state.data) return;
-        const live = state.data.items.filter((it) => it.live);
-        const bySec = new Map();
-        for (const it of live) {
-            let entry = bySec.get(it.section);
-            if (!entry) {
-                entry = { sec: it.section, n: 0, sumA: 0, sumM: 0, sumG: 0, vol: 0 };
-                bySec.set(it.section, entry);
-            }
-            entry.n += 1;
-            entry.sumA += Number(it.astraLatest || 0);
-            entry.sumM += Number(it.probability || 0);
-            entry.sumG += Number(it.gap || 0);
-            entry.vol += Number(it.volume || 0);
-        }
-        const rows = Array.from(bySec.values())
-            .map((e) => ({
-                sec: e.sec,
-                n: e.n,
-                avgA: e.sumA / e.n,
-                avgM: e.sumM / e.n,
-                avgG: e.sumG / e.n,
-                vol: e.vol,
-            }))
-            .sort((a, b) => a.avgG - b.avgG);
-
+        const live = visible.filter((it) => it.live);
+        const rows = categoryRows(live);
         tbody.textContent = '';
         for (const r of rows) {
             const tr = document.createElement('tr');
@@ -2780,7 +1947,7 @@
 
             const tdSec = document.createElement('td');
             tdSec.textContent = r.sec;
-            tr.appendChild(tdSec);
+            tr.append(tdSec, comparisonCell(r.avgG, r.avgM, r.avgA));
 
             const tdN = document.createElement('td');
             tdN.className = 'num';
@@ -2797,11 +1964,6 @@
             tdM.textContent = fmtPct(r.avgM, 1);
             tr.appendChild(tdM);
 
-            const tdG = document.createElement('td');
-            tdG.className = 'num cell-gap ' + (r.avgG <= -GAP_NEUTRAL ? 'gap-neg' : r.avgG >= GAP_NEUTRAL ? 'gap-pos' : 'gap-zero');
-            tdG.textContent = fmtSignedPct(r.avgG, 1);
-            tr.appendChild(tdG);
-
             const tdV = document.createElement('td');
             tdV.className = 'num';
             appendMana(tdV, r.vol);
@@ -2811,177 +1973,87 @@
         }
     }
 
-    // Fixed x-axis scatter: never clamps #12 (30% Astra) onto 35%
-    function renderCalibrationChart(visibleAll) {
+    function renderCalibrationChart(visible) {
         const wrap = document.getElementById('calibration-chart-wrap');
-        const readout = document.getElementById('cal-readout');
-        const summaryEl = document.getElementById('calibration-summary');
-        const metaEl = document.getElementById('cal-scope-meta');
-        if (!wrap) return;
-
-        const openLive = visibleAll.filter((it) => it.live && !it.isResolved);
-        wrap.textContent = '';
-        if (metaEl) {
-            metaEl.textContent = `${openLive.length} open claims \u00b7 dashed = equal`;
-        }
-        if (!openLive.length) {
+        const items = visible.filter((it) => it.status === 'open');
+        wrap.replaceChildren();
+        if (!items.length) {
             const empty = document.createElement('div');
             empty.className = 'empty-row';
-            empty.textContent = 'No open markets in current filter.';
+            empty.textContent = 'No open predictions match these filters.';
             wrap.appendChild(empty);
-            if (summaryEl) summaryEl.textContent = '';
             return;
         }
-
-        const measuredW = Math.round(wrap.clientWidth || 480);
-        const W = Math.max(280, Math.min(540, measuredW));
-        const H = 228;
-        const PAD_L = 38;
-        const PAD_R = 14;
-        const PAD_T = 12;
-        const PAD_B = 34;
-        const plotW = W - PAD_L - PAD_R;
-        const plotH = H - PAD_T - PAD_B;
-
-        const minAstra = Math.min(...openLive.map((it) => Number(it.astraLatest)));
-        const xMin = Math.max(0, Math.min(25, Math.floor((minAstra - 2) / 5) * 5));
-        const xMax = 100;
-        const xFor = (pct) => PAD_L + ((Math.max(xMin, Math.min(xMax, pct)) - xMin) / (xMax - xMin)) * plotW;
-        const yFor = (pct) => PAD_T + plotH * (1 - Math.max(0, Math.min(100, pct)) / 100);
-
+        const W = wrap.clientWidth;
+        const H = W < 400 ? 250 : 300;
+        const left = 52;
+        const right = W - 18;
+        const top = 14;
+        const bottom = H - 40;
+        const min = Math.max(0, Math.min(25, Math.floor(Math.min(...items.map((it) => it.astraLatest)) / 25) * 25));
+        const x = (pct) => left + (pct - min) * (right - left) / (100 - min);
+        const y = (pct) => bottom - pct * (bottom - top) / 100;
         const svg = svgEl('svg', {
-            class: 'cal-svg',
-            viewBox: `0 0 ${W} ${H}`,
-            role: 'img',
-            'aria-label': 'Scatter plot of Astra prediction versus open Manifold market price',
+            class: 'cal-svg', viewBox: `0 0 ${W} ${H}`,
+            role: 'group', 'aria-label': 'Market versus Astra. Larger dots represent more volume.',
         });
-
-        for (const t of [0, 25, 50, 75, 100]) {
-            const y = yFor(t);
-            svg.appendChild(svgEl('line', { x1: PAD_L, x2: W - PAD_R, y1: y.toFixed(1), y2: y.toFixed(1), stroke: '#eceff3', 'stroke-width': 1 }));
-            const lbl = svgEl('text', { x: PAD_L - 6, y: (y + 3.5).toFixed(1), 'text-anchor': 'end', 'font-size': 9.5, fill: '#6b7280' });
-            lbl.textContent = `${t}%`;
-            svg.appendChild(lbl);
+        function label(px, py, str, attrs = {}) {
+            const text = svgEl('text', { x: px, y: py, 'text-anchor': 'middle', 'font-size': 11, fill: '#55616e', ...attrs });
+            text.textContent = str;
+            svg.appendChild(text);
         }
-
-        const xTicks = xMin <= 25 ? [25, 40, 55, 70, 85, 100] : [40, 55, 70, 85, 100];
-        for (const t of xTicks) {
-            if (t < xMin) continue;
-            const x = xFor(t);
-            svg.appendChild(svgEl('line', { x1: x.toFixed(1), x2: x.toFixed(1), y1: PAD_T, y2: H - PAD_B, stroke: '#f3f5f8', 'stroke-width': 1 }));
-            const lbl = svgEl('text', { x: x.toFixed(1), y: H - 14, 'text-anchor': 'middle', 'font-size': 9.5, fill: '#6b7280' });
-            lbl.textContent = `${t}%`;
-            svg.appendChild(lbl);
+        for (const pct of [0, 25, 50, 75, 100]) {
+            svg.appendChild(svgEl('line', { x1: left, x2: right, y1: y(pct), y2: y(pct), stroke: '#e6ebf0' }));
+            label(left - 6, y(pct) + 4, `${pct}%`, { 'text-anchor': 'end' });
         }
-        const xTitle = svgEl('text', { x: (PAD_L + W - PAD_R) / 2, y: H - 2, 'text-anchor': 'middle', 'font-size': 9.5, fill: '#6b7280' });
-        xTitle.textContent = 'Astra prediction';
-        svg.appendChild(xTitle);
-
-        // Dashed diagonal Market = Astra
-        svg.appendChild(
-            svgEl('line', {
-                x1: xFor(xMin).toFixed(1),
-                y1: yFor(xMin).toFixed(1),
-                x2: xFor(100).toFixed(1),
-                y2: yFor(100).toFixed(1),
-                stroke: '#d97706',
-                'stroke-width': 1.3,
-                'stroke-dasharray': '4 3',
-                'stroke-opacity': 0.85,
-            })
-        );
-
-        const defaultReadout = 'Each dot is one open market (larger = higher volume); dark curve shows tier averages.';
-        const maxVol = Math.max(1, ...openLive.map((it) => Number(it.volume || 0)));
-
-        for (const it of openLive) {
-            const volNorm = Math.sqrt(Math.max(0, Number(it.volume || 0)) / maxVol);
-            const r = (2.6 + volNorm * 3.8).toFixed(1);
-            const jx = (((it.id * 37) % 15) - 7) * 0.1;
-            const cx = xFor(it.astraLatest + jx);
-            const cy = yFor(it.probability);
-            const color = it.gap <= -GAP_NEUTRAL ? '#b91c1c' : it.gap >= GAP_NEUTRAL ? '#0f766e' : '#64748b';
-            const dot = svgEl('circle', {
-                class: 'map-pt',
-                cx: cx.toFixed(1),
-                cy: cy.toFixed(1),
-                r,
-                fill: color,
-                'fill-opacity': 0.56,
-                stroke: '#ffffff',
-                'stroke-width': 0.7,
-            });
-            dot.addEventListener('mouseenter', () => {
-                if (!readout) return;
-                readout.classList.add('has-hover');
-                readout.textContent = `#${it.id} ${it.displayTitle || it.title} \u00b7 Astra ${Math.round(it.astraLatest)}% \u2192 Market ${fmtPct(it.probability, 1)} (${fmtSignedPct(it.gap, 1)})`;
-            });
-            dot.addEventListener('mouseleave', () => {
-                if (!readout) return;
-                readout.classList.remove('has-hover');
-                readout.textContent = defaultReadout;
-            });
-            dot.addEventListener('click', () => jumpToRow(it.id));
-            svg.appendChild(dot);
+        for (let pct = min; pct <= 100; pct += W < 400 ? 25 : 12.5) {
+            svg.appendChild(svgEl('line', { x1: x(pct), x2: x(pct), y1: top, y2: bottom, stroke: '#edf0f3' }));
+            label(x(pct), bottom + 16, `${pct}%`);
         }
-
-        const bins = [
-            { label: '30\u201365%', lo: 0, hi: 65 },
-            { label: '70\u201375%', lo: 66, hi: 75 },
-            { label: '80\u201385%', lo: 76, hi: 85 },
-            { label: '90\u201395%', lo: 86, hi: 100 },
-        ];
-        const binStats = [];
-        for (const b of bins) {
-            const members = openLive.filter((it) => it.astraLatest >= b.lo && it.astraLatest <= b.hi);
-            if (!members.length) continue;
-            const avgA = members.reduce((acc, it) => acc + it.astraLatest, 0) / members.length;
-            const avgM = members.reduce((acc, it) => acc + it.probability, 0) / members.length;
-            binStats.push({ ...b, n: members.length, avgA, avgM, avgG: avgM - avgA });
-        }
-        if (binStats.length >= 2) {
-            const pathD = binStats
-                .map((b, i) => `${i === 0 ? 'M' : 'L'}${xFor(b.avgA).toFixed(1)},${yFor(b.avgM).toFixed(1)}`)
-                .join(' ');
-            svg.appendChild(
-                svgEl('path', {
-                    d: pathD,
-                    fill: 'none',
-                    stroke: '#111111',
-                    'stroke-width': 2.0,
-                    'pointer-events': 'none',
-                })
-            );
-        }
-        for (const b of binStats) {
-            const pt = svgEl('circle', {
-                cx: xFor(b.avgA).toFixed(1),
-                cy: yFor(b.avgM).toFixed(1),
-                r: 4.3,
-                fill: '#111111',
-                stroke: '#ffffff',
-                'stroke-width': 1.3,
-            });
-            const tip = svgEl('title');
-            tip.textContent = `Astra ${b.label} (${b.n} claims): avg Astra ${b.avgA.toFixed(1)}% \u2192 avg Market ${b.avgM.toFixed(1)}% (${fmtSignedPct(b.avgG, 1)})`;
-            pt.appendChild(tip);
-            svg.appendChild(pt);
-        }
-
+        const centerY = (bottom + top) / 2;
+        label(11, centerY, 'Market', { transform: `rotate(-90 11 ${centerY})`, 'font-weight': 600 });
+        label((left + right) / 2, H - 4, 'Astra', { 'font-weight': 600 });
+        svg.appendChild(svgEl('line', {
+            class: 'equality-line',
+            x1: x(min), y1: y(min), x2: x(100), y2: y(100),
+            stroke: EQUAL, 'stroke-width': 1.5, 'stroke-dasharray': '5 4',
+        }));
         wrap.appendChild(svg);
-
-        if (summaryEl) {
-            const topBin = binStats.find((b) => b.lo === 86);
-            const lowBin = binStats.find((b) => b.lo === 0);
-            const belowCnt = openLive.filter((it) => it.gap <= -GAP_NEUTRAL).length;
-            const aboveCnt = openLive.filter((it) => it.gap >= GAP_NEUTRAL).length;
-            if (topBin && lowBin) {
-                summaryEl.textContent =
-                    `Traders price ${belowCnt} of ${openLive.length} open claims at least 2% below Astra (${aboveCnt} above). ` +
-                    `Astra's 90\u201395% claims (${topBin.n}) average ${topBin.avgM.toFixed(1)}% (${fmtSignedPct(topBin.avgG, 1)}) vs. ${lowBin.avgM.toFixed(1)}% (${fmtSignedPct(lowBin.avgG, 1)}) on \u226465% claims.`;
-            } else {
-                summaryEl.textContent = `Traders price ${belowCnt} of ${openLive.length} open claims below Astra (${aboveCnt} above).`;
-            }
+        const tooltip = chartTooltip(wrap);
+        const maxVolume = Math.max(1, ...items.map((it) => it.volume));
+        // Real coordinates keep small differences on the correct side of the diagonal.
+        for (const it of items.sort((a, b) => b.volume - a.volume)) {
+            const cx = x(it.astraLatest);
+            const cy = y(it.probability);
+            const detail = marketDetail(it.probability, it.astraLatest, it.gap);
+            const dot = svgEl('circle', {
+                class: 'map-pt', 'data-id': it.id, cx, cy,
+                r: 3.4 + 4.8 * Math.sqrt(it.volume / maxVolume),
+                fill: sentiment(it.gap).color, 'fill-opacity': 0.74,
+                stroke: '#fff', 'stroke-width': 0.9, tabindex: 0, role: 'link',
+                'aria-label': `${it.displayTitle}. ${detail}`,
+            });
+            const show = () => {
+                const loc = new DOMPoint(cx, cy).matrixTransform(svg.getScreenCTM());
+                tooltip.show(loc.x, loc.y, it.displayTitle, `${detail} · ${fmtManaPlain(it.volume)}`);
+                setHoveredMarket(it.id);
+            };
+            const hide = () => {
+                tooltip.hide();
+                setHoveredMarket(null);
+            };
+            dot.addEventListener('pointerenter', show);
+            dot.addEventListener('pointerleave', (ev) => { if (ev.pointerType !== 'touch') hide(); });
+            dot.addEventListener('focus', show);
+            dot.addEventListener('blur', hide);
+            dot.addEventListener('click', (ev) => {
+                if (ev.pointerType !== 'touch') jumpToRow(it.id);
+            });
+            dot.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Enter') jumpToRow(it.id);
+                if (ev.key === 'Escape') hide();
+            });
+            svg.appendChild(dot);
         }
     }
 
@@ -3439,35 +2511,14 @@
     }
 
     function renderAnalysis(visibleAll) {
-        const scopeEl = document.getElementById('analysis-scope');
-        if (scopeEl) {
-            if (state.sections.size > 0) {
-                const names = Array.from(state.sections).sort((a, b) => a.localeCompare(b)).join(', ');
-                scopeEl.textContent = `Category table lists all 8 categories. Scatter and trader positions filtered to: ${names}.`;
-            } else {
-                const liveCount = state.data.items.filter((it) => it.live).length;
-                scopeEl.textContent = `Aggregate comparisons across all ${liveCount} live claims.`;
-            }
-        }
-
         document.querySelectorAll('.pill[data-acct-mode]').forEach((btn) => {
             btn.classList.toggle('active', btn.dataset.acctMode === state.acctMode);
         });
 
-        renderCategoryBreakdown();
+        renderCategoryBreakdown(visibleAll);
         renderCalibrationChart(visibleAll);
 
         const { active, openHumans, openBots, hiddenBots, flatCount } = computeTraderProfiles();
-        const logSplit = computeWeightSplit(active, 'logVoice');
-        const rawSplit = computeWeightSplit(active, 'raw');
-
-        const detailsSum = document.getElementById('trader-details-summary');
-        if (detailsSum) {
-            detailsSum.textContent =
-                `${active.length} open (${openHumans} humans, ${openBots} bots) \u00b7 ` +
-                `Log-voice ${logSplit.yPct.toFixed(0)}% YES vs. Raw stake ${rawSplit.yPct.toFixed(0)}% YES`;
-        }
-
         const covEl = document.getElementById('trader-coverage');
         if (covEl) {
             const parts = [];
@@ -3478,7 +2529,7 @@
                 parts.push(`${active.length} open traders (${openHumans} humans, ${openBots} bots)`);
             }
             if (flatCount > 0) parts.push(`${flatCount} exited excluded`);
-            if (state.query.trim()) parts.push('text search applies to claims table only');
+            if (state.query.trim() || state.pinnedOnly) parts.push('Positions include all predictions in the selected categories');
             covEl.textContent = parts.join(' \u00b7 ');
         }
 
@@ -3496,11 +2547,11 @@
         if (!state.data) return;
         syncHashFromState();
         const visible = getVisibleItems();
-        const period = getPeriodSpec(visible.filter((it) => it.live));
+        setHoveredMarket(null);
         renderSummary(visible);
         populateSectionPicker();
         renderActiveFilters();
-        renderControlStates(period);
+        renderControlStates();
         renderOverviewChart(visible);
         renderRail(visible);
         renderTable(visible);
@@ -3517,12 +2568,20 @@
             state.sorts.unshift(moved);
         } else {
             state.sorts.unshift({ field, dir: DEFAULT_DIR[field] || 'desc' });
-            state.sorts = state.sorts.slice(0, 3);
         }
         renderAll();
     }
 
     function bindEvents() {
+        // Section links must preserve the current filters in the URL fragment.
+        document.querySelectorAll('a[href^="#"]').forEach((link) => {
+            link.addEventListener('click', (event) => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                document.getElementById(link.hash.slice(1)).scrollIntoView();
+            });
+        });
+
         document.querySelectorAll('.pill[data-range]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const r = btn.dataset.range;
@@ -3535,7 +2594,7 @@
         document.querySelectorAll('.pill[data-status]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const st = btn.dataset.status;
-                if (!['all', 'open', 'resolved'].includes(st)) return;
+                if (!['all', 'open', 'closed', 'resolved'].includes(st)) return;
                 state.statusFilter = st;
                 renderAll();
             });
@@ -3724,11 +2783,6 @@
             }
         });
 
-        setInterval(() => {
-            if (state.data && document.visibilityState === 'visible') {
-                updateFreshnessDisplay();
-            }
-        }, 60000);
     }
 
     if (document.readyState === 'loading') {

@@ -3,24 +3,24 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Astra 6.3&#8217;s 2027 Predictions — Live Markets — Fuseki.net</title>
-    <meta name="description" content="Live Manifold prediction markets on 89 claims for 2027 by OpenAI's Astra 6.3 (@eigenrobot), with period change tracking, Market-vs-Astra summary charts, and category breakdowns." />
+    <title>@eigenrobot's Astra Predictions for 2027</title>
+    <meta name="description" content="Manifold prices, trading volume and Astra’s forecasts for @eigenrobot’s 2027 predictions." />
     <link rel="canonical" href="https://fuseki.net/eigenrobot-2027/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Astra 6.3's 2027 Predictions — Live Markets" />
-    <meta property="og:description" content="Live Manifold prediction markets on 89 claims for 2027 by OpenAI's Astra 6.3 (@eigenrobot)." />
+    <meta property="og:title" content="@eigenrobot's Astra Predictions for 2027" />
+    <meta property="og:description" content="Manifold prices, trading volume and Astra’s forecasts for @eigenrobot’s 2027 predictions." />
     <meta property="og:url" content="https://fuseki.net/eigenrobot-2027/" />
     <meta property="og:site_name" content="Fuseki.net" />
     <meta property="og:image" content="https://fuseki.net/eigenrobot-2027/preview.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Astra 6.3's 2027 Predictions — Live Markets" />
-    <meta name="twitter:description" content="Live Manifold prediction markets on 89 claims for 2027 by OpenAI's Astra 6.3 (@eigenrobot)." />
+    <meta name="twitter:title" content="@eigenrobot's Astra Predictions for 2027" />
+    <meta name="twitter:description" content="Manifold prices, trading volume and Astra’s forecasts for @eigenrobot’s 2027 predictions." />
     <meta name="twitter:image" content="https://fuseki.net/eigenrobot-2027/preview.png" />
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
     <link href="https://fonts.googleapis.com/css?family=Vollkorn&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="app.css?v=6" />
-    <script src="app.js?v=6" defer></script>
+    <link rel="stylesheet" href="app.css?v=7" />
+    <script src="app.js?v=7" defer></script>
 </head>
 <body class="static-article">
     <div class="ai-disclosure" role="note">
@@ -28,63 +28,47 @@
     </div>
 
     <header class="site-bar">
-        <div class="page-wrap site-masthead">
-            <h1 class="site-header"><a href="/">Fuseki.net</a></h1>
-            <a class="mm-hub-link" href="https://manifold.markets/topic/eigenrobot-2027" target="_blank" rel="noopener">Manifold topic hub &#8599;</a>
-        </div>
+        <div class="page-wrap site-header"><a href="/">Fuseki.net</a></div>
     </header>
 
     <main class="page-wrap">
-        <section class="intro">
-            <h1 class="page-title">Astra 6.3&#8217;s 2027 Predictions</h1>
-            <p class="subtitle">
-                Play-money <a href="https://manifold.markets/topic/eigenrobot-2027" target="_blank" rel="noopener">Manifold Markets</a> probabilities on
-                <a href="https://x.com/eigenrobot/status/2133061101814157667" target="_blank" rel="noopener">89 claims for 2027</a>
-                by OpenAI&#8217;s Astra 6.3 (@eigenrobot) &#183; refreshes every 15 min &#183; <span id="stat-updated">Loading&#8230;</span>
-            </p>
-        </section>
-
+        <div class="intro" id="predictions">
+            <h1 class="page-title">@eigenrobot's Astra Predictions for 2027</h1>
+            <nav aria-label="Prediction charts">
+                <a href="#history">History &amp; movers ↓</a>
+                <a href="#comparisons">Doubt &amp; hype ↓</a>
+            </nav>
+        </div>
         <div id="load-error" class="load-error" role="alert" hidden></div>
 
-        <section class="kpi-grid" aria-label="Series summary">
-            <div class="kpi-box">
-                <span class="kpi-label">Claims</span>
-                <span class="kpi-value" id="stat-claims">&#8212;</span>
-                <span class="kpi-sub" id="stat-claims-sub">&#8212;</span>
+        <section class="series-summary" aria-label="Series summary">
+            <div>
+                <span id="stat-claims">—</span>
+                <span id="stat-closed" hidden></span>
+                <span id="stat-resolved" hidden></span>
             </div>
-            <div class="kpi-box">
-                <span class="kpi-label" title="Average and median difference (Market probability minus Astra prediction) across open claims">Market &#8722; Astra</span>
-                <span class="kpi-value" id="stat-gap">&#8212;</span>
-                <span class="kpi-sub" id="stat-gap-sub">&#8212;</span>
-            </div>
-            <div class="kpi-box">
-                <span class="kpi-label" id="label-volume">24h volume</span>
-                <span class="kpi-value" id="stat-volume">&#8212;</span>
-                <span class="kpi-sub" id="stat-volume-sub">&#8212;</span>
-            </div>
-            <div class="kpi-box">
-                <span class="kpi-label" id="label-traders" title="Distinct Manifold accounts traded in series and current open trader-market positions">Unique traders &#183; Positions</span>
-                <span class="kpi-value">
-                    <span id="stat-traders">&#8212;</span><span class="kpi-slash"> / </span><span id="stat-positions">&#8212;</span>
-                </span>
-                <span class="kpi-sub" id="stat-traders-sub">&#8212;</span>
+            <div><span id="stat-volume">—</span> <span id="label-volume">volume</span></div>
+            <div>
+                <span id="stat-traders" title="Distinct Manifold accounts">—</span>
+                <span id="stat-positions" title="Current positions across markets">—</span>
             </div>
         </section>
 
-        <section class="toolbar-box" aria-label="Time window and shared filters">
+        <section class="toolbar-box" aria-label="Time window, filters and sorting">
             <div class="toolbar-row">
                 <div class="control-group" role="group" aria-label="Time window">
                     <span class="control-label">Window</span>
                     <button type="button" class="pill pill-sm" data-range="24h">24h</button>
-                    <button type="button" class="pill pill-sm active" data-range="7d">7d</button>
+                    <button type="button" class="pill pill-sm" data-range="7d">7d</button>
                     <button type="button" class="pill pill-sm" data-range="30d">30d</button>
-                    <button type="button" class="pill pill-sm" data-range="all">All</button>
+                    <button type="button" class="pill pill-sm active" data-range="all">All</button>
                 </div>
 
                 <div class="control-group" id="status-group" role="group" aria-label="Claim status" hidden>
                     <span class="control-label">Status</span>
                     <button type="button" class="pill pill-sm active" data-status="all">All</button>
                     <button type="button" class="pill pill-sm" data-status="open">Open</button>
+                    <button type="button" class="pill pill-sm" data-status="closed" hidden>Closed</button>
                     <button type="button" class="pill pill-sm" data-status="resolved">Resolved</button>
                 </div>
 
@@ -100,70 +84,20 @@
                     </label>
                 </div>
 
-                <span class="scope-count" id="scope-count">&#8212;</span>
-            </div>
-            <div id="active-filters" class="active-filters" aria-label="Active filters" hidden></div>
-        </section>
-
-        <section class="hub-grid" aria-label="Overview chart and recent activity">
-            <article class="hub-card chart-card">
-                <div class="card-bar">
-                    <div class="card-title-group">
-                        <h2 class="card-title" id="overview-title">Market vs. Astra over time</h2>
-                        <span class="card-meta" id="overview-scope"></span>
-                    </div>
-                    <div class="chart-controls">
-                        <div class="seg-group" role="group" aria-label="Chart view">
-                            <button type="button" class="pill pill-sm active" data-chart-view="summary">Summary</button>
-                            <button type="button" class="pill pill-sm" data-chart-view="categories">Categories</button>
-                            <button type="button" class="pill pill-sm" data-chart-view="selected" id="view-selected-btn">Selected</button>
-                            <button type="button" class="pill pill-sm" data-chart-view="all">All lines</button>
-                        </div>
-                        <div class="seg-group" role="group" aria-label="Vertical scale">
-                            <button type="button" class="pill pill-sm active" data-chart-mode="delta">vs. Astra</button>
-                            <button type="button" class="pill pill-sm" data-chart-mode="price">Price %</button>
-                        </div>
-                    </div>
-                </div>
-                <div class="overview-legend-row" id="overview-legend"></div>
-                <div class="overview-readout" id="overview-readout">Loading market history&#8230;</div>
-                <div class="overview-chart-wrap" id="overview-chart-wrap"></div>
-                <div class="selected-tray" id="selected-tray" hidden></div>
-            </article>
-
-            <aside class="hub-card rail-card" aria-label="Biggest moves and category summary">
-                <div class="card-bar rail-bar">
-                    <div class="seg-group" role="group" aria-label="Side panel">
-                        <button type="button" class="pill pill-sm active" data-rail-tab="movers" id="rail-movers-tab">Biggest moves</button>
-                        <button type="button" class="pill pill-sm" data-rail-tab="categories">Categories</button>
-                    </div>
-                    <span class="card-meta" id="rail-meta"></span>
-                </div>
-                <div class="rail-body" id="rail-body"></div>
-            </aside>
-        </section>
-
-        <section class="hub-card table-card" aria-label="All prediction markets">
-            <div class="card-bar table-bar">
-                <div class="card-title-group">
-                    <h2 class="card-title">Predictions</h2>
-                    <span class="card-meta" id="table-scope"></span>
-                </div>
+                <span class="scope-count" id="scope-count" hidden></span>
                 <div class="table-controls">
                     <div class="control-group sort-pills" role="group" aria-label="Quick sort">
                         <span class="control-label">Sort</span>
-                        <button type="button" class="pill pill-sm active" data-preset="absGap">Largest gap</button>
-                        <button type="button" class="pill pill-sm" data-preset="movers">Recent movers</button>
+                        <button type="button" class="pill pill-sm active" data-preset="absGap">Largest difference</button>
+                        <button type="button" class="pill pill-sm" data-preset="movers">24h movers</button>
                         <button type="button" class="pill pill-sm" data-preset="volume">Volume</button>
                         <button type="button" class="pill pill-sm" data-preset="traders">Traders</button>
-                        <button type="button" class="pill pill-sm" data-preset="id"># Order</button>
                     </div>
                     <select id="mobile-sort" class="mobile-sort-select" aria-label="Sort claims">
-                        <option value="absGap">Sort: Largest gap</option>
-                        <option value="movers">Sort: Recent movers</option>
-                        <option value="volume">Sort: Volume</option>
-                        <option value="traders">Sort: Traders</option>
-                        <option value="id">Sort: # Order</option>
+                        <option value="absGap">Largest difference</option>
+                        <option value="movers">24h movers</option>
+                        <option value="volume">Volume</option>
+                        <option value="traders">Traders</option>
                     </select>
                     <div class="seg-group mobile-col-toggle" role="group" aria-label="Mobile table columns">
                         <button type="button" class="pill pill-sm active" data-mobile-cols="compact">Compact</button>
@@ -171,12 +105,16 @@
                     </div>
                 </div>
             </div>
+            <div id="active-filters" class="active-filters" aria-label="Active filters" hidden></div>
+        </section>
+
+        <section class="hub-card table-card" aria-label="All prediction markets">
+            <h2 class="sr-only">Predictions</h2>
 
             <div class="table-scroll" id="table-scroll">
                 <table class="markets-table" id="markets-table" aria-label="Live Astra 6.3 2027 prediction markets">
                     <colgroup>
                         <col class="col-pin" />
-                        <col class="col-id" />
                         <col class="col-pred" />
                         <col class="col-sec" />
                         <col class="col-astra" />
@@ -191,61 +129,89 @@
                     <thead>
                         <tr>
                             <th class="center col-cell-pin" scope="col" title="Pin claim for comparison on chart">&#9734;</th>
-                            <th class="num sortable col-cell-id" data-sort="id" scope="col">#</th>
                             <th class="sortable col-cell-pred" data-sort="title" scope="col">Prediction</th>
                             <th class="sortable col-cell-sec" data-sort="section" scope="col" title="Category filter">Category</th>
                             <th class="num sortable col-cell-astra" data-sort="astraLatest" scope="col" title="Astra 6.3 prediction (%)">Astra</th>
                             <th class="num sortable col-cell-market" data-sort="probability" scope="col" title="Current Manifold probability (%)">Market</th>
-                            <th class="num sortable col-cell-gap" data-sort="absGap" scope="col" title="Market minus Astra (%)">Gap</th>
-                            <th class="num sortable col-cell-chg" data-sort="periodChangeAbs" scope="col" id="th-change" title="Signed probability change over selected window">24h &#916;</th>
-                            <th class="center col-cell-spark" scope="col" id="th-spark" title="Manifold probability history over selected window; amber line marks Astra">Market history</th>
+                            <th class="num sortable col-cell-gap" data-sort="absGap" scope="col" title="Doubt at or below Astra, Hype above. Difference in percentage points.">Doubt/Hype</th>
+                            <th class="num sortable col-cell-chg" data-sort="change24hAbs" scope="col" title="Change in market probability in percentage points over the last 24 hours">24h &#916;</th>
+                            <th class="center col-cell-spark" scope="col" id="th-spark" title="Manifold probability history over the selected window. The dashed line marks Astra.">Market history</th>
                             <th class="num sortable col-cell-traders" data-sort="traders" scope="col" title="Unique traders on this market">Traders</th>
-                            <th class="num sortable col-cell-volume" data-sort="periodVolume" scope="col" id="th-volume" title="Mana volume traded in selected window">Volume</th>
+                            <th class="num sortable col-cell-volume" data-sort="volume" scope="col" title="Total mana traded since launch">Volume</th>
                             <th class="num sortable col-cell-last" data-sort="lastBetTime" scope="col" title="Time since most recent trade">Last trade</th>
                         </tr>
                     </thead>
                     <tbody id="markets-tbody">
-                        <tr><td colspan="12" class="empty-row">Loading market data&#8230;</td></tr>
+                        <tr><td colspan="11" class="empty-row">Loading market data&#8230;</td></tr>
                     </tbody>
                 </table>
             </div>
-
-            <div class="table-card-foot">
-                <span>Sparklines share the active time window against Astra&#8217;s dashed amber level (0%&#8211;100%).</span>
-                <span id="coverage-note"></span>
-            </div>
         </section>
 
-        <section class="analysis-section" id="analysis-section" aria-label="Aggregate patterns and trader positions">
-            <header class="analysis-header">
-                <h2 class="analysis-heading">Patterns &amp; Trader Positions</h2>
-                <p class="analysis-sub" id="analysis-scope">Aggregate comparisons across all active markets.</p>
-            </header>
+        <div class="section-heading" id="history">
+            <h2 id="stat-gap"></h2>
+            <a href="#predictions">Predictions ↑</a>
+        </div>
+        <section class="hub-grid" aria-label="Market history and biggest moves">
+            <article class="hub-card chart-card">
+                <div class="card-bar">
+                    <div class="card-title-group">
+                        <h2 class="card-title" id="overview-title">Market history</h2>
+                    </div>
+                    <div class="chart-controls">
+                        <div class="seg-group" role="group" aria-label="Chart view">
+                            <button type="button" class="pill pill-sm active" data-chart-view="summary">Summary</button>
+                            <button type="button" class="pill pill-sm" data-chart-view="categories">Categories</button>
+                            <button type="button" class="pill pill-sm" data-chart-view="selected" id="view-selected-btn">Selected</button>
+                            <button type="button" class="pill pill-sm" data-chart-view="all">All lines</button>
+                        </div>
+                        <div class="seg-group" role="group" aria-label="Vertical scale">
+                            <button type="button" class="pill pill-sm active" data-chart-mode="delta">Doubt/Hype</button>
+                            <button type="button" class="pill pill-sm" data-chart-mode="price">Price</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="line-filters" id="line-filters" role="group" aria-label="Chart categories"></div>
+                <div class="overview-legend-row" id="overview-legend"></div>
+                <div class="overview-chart-wrap" id="overview-chart-wrap"></div>
+                <div class="selected-tray" id="selected-tray" hidden></div>
+            </article>
 
-            <div class="analysis-grid">
+            <aside class="hub-card rail-card" aria-label="Biggest moves and category summary">
+                <div class="card-bar rail-bar">
+                    <div class="seg-group" role="group" aria-label="Side panel">
+                        <button type="button" class="pill pill-sm active" data-rail-tab="movers" id="rail-movers-tab">Biggest moves</button>
+                        <button type="button" class="pill pill-sm" data-rail-tab="categories">Categories</button>
+                    </div>
+                </div>
+                <div class="rail-body" id="rail-body"></div>
+            </aside>
+        </section>
+
+        <section class="analysis-section" id="analysis-section" aria-label="Market comparisons and trader positions">
+            <div id="comparisons" class="analysis-grid">
                 <article class="analysis-card">
                     <div class="card-head">
                         <h3 class="panel-title">Disagreement by category</h3>
-                        <span class="panel-meta">All 89 claims &#183; sorted by Market &#8722; Astra</span>
                     </div>
                     <div class="mini-table-scroll">
                         <table class="mini-table cat-table" aria-label="Category breakdown of Market versus Astra">
                             <colgroup>
                                 <col class="c-cat" />
+                                <col class="c-gap" />
                                 <col class="c-n" />
                                 <col class="c-pct" />
                                 <col class="c-pct" />
-                                <col class="c-gap" />
                                 <col class="c-vol" />
                             </colgroup>
                             <thead>
                                 <tr>
                                     <th scope="col">Category</th>
+                                    <th class="num" scope="col" title="Average difference in percentage points">Doubt/Hype</th>
                                     <th class="num" scope="col">Mkts</th>
                                     <th class="num" scope="col">Astra</th>
                                     <th class="num" scope="col">Market</th>
-                                    <th class="num" scope="col">Avg gap</th>
-                                    <th class="num" scope="col">Volume</th>
+                                    <th class="num" scope="col" id="category-volume">Volume</th>
                                 </tr>
                             </thead>
                             <tbody id="cat-breakdown-tbody"></tbody>
@@ -255,12 +221,13 @@
 
                 <article class="analysis-card">
                     <div class="card-head">
-                        <h3 class="panel-title">Astra prediction vs. market price</h3>
-                        <span class="panel-meta" id="cal-scope-meta">Dashed line = equal probability</span>
+                        <h3 class="panel-title">Doubt or hype, relative to Astra</h3>
+                        <span class="comparison-key">
+                            <span class="gap-neg">Doubt</span>
+                            <span class="gap-pos">Hype</span>
+                        </span>
                     </div>
-                    <div class="cal-readout" id="cal-readout">Each dot is one open market (larger = higher volume); dark curve shows tier averages.</div>
                     <div class="chart-box" id="calibration-chart-wrap"></div>
-                    <p class="card-note" id="calibration-summary"></p>
                 </article>
             </div>
 
@@ -270,7 +237,6 @@
                         <span class="details-caret" aria-hidden="true"></span>
                         <span class="panel-title">Anonymous trader positions, weighting &amp; map</span>
                     </span>
-                    <span class="details-summary-meta" id="trader-details-summary">Loading&#8230;</span>
                 </summary>
 
                 <div class="analysis-details-body">
@@ -377,8 +343,6 @@
         <a href="https://manifold.markets/topic/eigenrobot-2027" target="_blank" rel="noopener">Manifold series</a>
         <span class="sep">&#183;</span>
         <a href="https://x.com/eigenrobot/status/2133061101814157667" target="_blank" rel="noopener">Original X thread</a>
-        <span class="sep">&#183;</span>
-        <span>Snapshot refreshes every 15 min from Manifold Markets public API</span>
     </footer>
 </body>
 </html>

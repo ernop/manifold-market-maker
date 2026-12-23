@@ -1,0 +1,187 @@
+// Offline Firefox check. The supplied public snapshot stays outside Git.
+'use strict';
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { firefox } = require('playwright');
+
+const root = join(__dirname, '..', 'public_pages', 'eigenrobot-2027');
+const snapshot = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const url = 'http://localhost/eigenrobot-2027/';
+const live = snapshot.items.filter(it => it.live);
+const open = live.filter(it => it.status === 'open');
+const money = amount => 'Ṁ' + Math.round(amount).toLocaleString('en-US');
+
+async function check(browser) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 990 }, hasTouch: true });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    let data = snapshot;
+    await page.route('**/*', route => {
+        const request = route.request().url();
+        if (!request.startsWith(url)) return route.abort();
+        const name = new URL(request).pathname.split('/').pop() || 'index.html';
+        if (name === 'data.json') return route.fulfill({ json: data });
+        assert(['index.html', 'app.js', 'app.css'].includes(name));
+        return route.fulfill({
+            path: join(root, name),
+            headers: { 'Content-Security-Policy': "default-src 'self'; style-src 'self' https://fonts.googleapis.com" },
+        });
+    });
+    const find = selector => page.locator(selector);
+    const text = selector => find(selector).textContent();
+    async function load() {
+        await page.goto(url);
+        await find('#markets-tbody tr[data-id], #load-error:not([hidden])').first().waitFor();
+        assert.equal(await text('#load-error'), '');
+    }
+    await load();
+    assert.equal(await find('#markets-tbody tr[data-id]').count(), live.length);
+    assert.equal(await text('#stat-claims'), open.length + ' Open Predictions');
+    assert.equal(await text('#stat-volume'), money(snapshot.summary.totalVolume));
+    assert.equal(await text('#stat-traders'), snapshot.summary.uniqueTraders + ' traders');
+    assert.equal(await text('#stat-positions'), snapshot.summary.openPositions + ' positions');
+    assert.equal(await find('#stat-resolved').isVisible(), !!snapshot.summary.resolvedCount);
+    assert.equal(await find('[data-range].active').getAttribute('data-range'), 'all');
+    assert.equal(await find('.cal-svg .map-pt').count(), open.length);
+    assert.doesNotMatch(await find('main').innerText(), /#\d+\b|\b0 resolved\b|Play-money|refreshes every/);
+    const changes = live.map(it => Math.abs(it.probability - it.sparkline[0][1]));
+    const biggest = live[changes.indexOf(Math.max(...changes))];
+    assert.equal(await find('.mover-main a').first().textContent(), biggest.displayTitle);
+    await find('[data-rail-tab="categories"]').click();
+    assert.deepEqual(await find('.rail-cat-table tr td:nth-child(3)').allTextContents(),
+        await find('#cat-breakdown-tbody .cell-gap').allTextContents());
+    await find('[data-rail-tab="movers"]').click();
+
+    const rows = () => find('#markets-tbody tr[data-id]').evaluateAll(trs => trs.map(row => ({
+        title: row.querySelector('.cell-pred a').textContent,
+        volume: row.querySelector('.vol-text').textContent,
+        change: row.querySelector('.cell-chg').textContent,
+        comparison: row.querySelector('.cell-gap').textContent,
+    })));
+    await find('[data-preset="volume"]').click();
+    const original = await rows();
+    const sorted = live.slice().sort((a, b) => b.volume - a.volume);
+    assert.deepEqual(original.map(r => r.volume), sorted.map(it => money(it.volume)));
+    const byTitle = new Map(live.map(it => [it.displayTitle, it]));
+    for (const row of original) {
+        const it = byTitle.get(row.title);
+        assert.equal(row.comparison, (it.gap > 0 ? 'Hype ' : 'Doubt ') + Math.abs(it.gap).toFixed(1) + ' pts');
+    }
+    for (const range of ['24h', '7d', '30d', 'all']) {
+        await find(`[data-range="${range}"]`).click();
+        const key = range === 'all' ? 'totalVolume' : 'vol' + range;
+        assert.equal(await text('#stat-volume'), money(snapshot.summary[key]));
+        assert.deepEqual(await rows(), original);
+        assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('range'), range === 'all' ? null : range);
+    }
+    await find('a[href="#history"]').click();
+    await find('[data-chart-view="all"]').click();
+    assert.equal(await find('.overview-line.claim').count(), live.length);
+    const section = live[0].section;
+    const box = page.getByRole('checkbox', { name: section, exact: true });
+    await box.uncheck();
+    assert.equal(await find('.overview-line.claim').count(), live.filter(it => it.section !== section).length);
+    assert.deepEqual(await rows(), original);
+    await box.check();
+    await find('[data-chart-view="categories"]').click();
+    assert.equal(await find('.overview-line.category').count(), new Set(live.map(it => it.section)).size);
+    await box.uncheck();
+    assert.equal(await find(`.overview-line[data-category="${section}"]`).count(), 0);
+    await box.check();
+    const all = page.getByRole('checkbox', { name: 'All', exact: true });
+    await all.uncheck();
+    assert.equal(await find('.overview-line').count(), 0);
+    await all.check();
+    await find('[data-chart-view="summary"]').click();
+
+    const longest = open.reduce((a, b) => a.displayTitle.length > b.displayTitle.length ? a : b);
+    await find(`#markets-tbody tr[data-id="${longest.id}"] .pin-btn`).click();
+    await find('a[href="#history"]').click();
+    await find('[data-chart-view="selected"]').click();
+    const line = find('.overview-line.claim');
+    assert.equal(await line.getAttribute('aria-label'), longest.displayTitle);
+    const pt = await line.evaluate(el => {
+        const pos = el.getPointAtLength(el.getTotalLength() * 0.7).matrixTransform(el.getScreenCTM());
+        return { x: pos.x, y: pos.y };
+    });
+    await page.mouse.move(pt.x, pt.y);
+    assert.equal(await text('#overview-chart-wrap .chart-tooltip strong'), longest.displayTitle);
+    await page.mouse.move(1, 1);
+    await page.touchscreen.tap(pt.x, pt.y);
+    assert(await find('#overview-chart-wrap .chart-tooltip').isVisible());
+    assert.equal(await text('#overview-chart-wrap .chart-tooltip strong'), longest.displayTitle);
+    await find('[data-chart-mode="price"]').click();
+    await line.focus();
+    assert.equal(await text('#overview-chart-wrap .chart-tooltip strong'), longest.displayTitle);
+    await find(`.cal-svg [data-id="${longest.id}"]`).focus();
+    assert.equal(await text('#calibration-chart-wrap .chart-tooltip strong'), longest.displayTitle);
+    await find('.pin-pill .pin-btn').click();
+    await find('#text-filter').fill(longest.displayTitle);
+    assert.equal(await find('#markets-tbody tr[data-id]').count(), 1);
+    await find('#text-filter').fill('no matching prediction in this series');
+    assert.equal(await find('.overview-line').count(), 0);
+    assert.equal(await find('.cal-svg .map-pt').count(), 0);
+    await find('#text-filter').fill('');
+    await find('#section-picker').selectOption(section);
+    assert.equal(await find('#markets-tbody tr[data-id]').count(), live.filter(it => it.section === section).length);
+    await find('.filter-chip').click();
+    assert.equal(await find('#markets-tbody tr[data-id]').count(), live.length);
+    await find('#trader-details summary').first().click();
+    await find('#trader-map-wrap svg').waitFor();
+    await find('#trader-details summary').first().click();
+
+    for (const width of [320, 390, 768, 1024, 1280]) {
+        await page.setViewportSize({ width, height: 850 });
+        await page.waitForFunction(() => {
+            const chart = document.querySelector('#overview-chart-wrap');
+            return chart.querySelector('svg').viewBox.baseVal.width === Math.max(280, chart.clientWidth - 20);
+        });
+        assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+        assert(await find('.mover-main').evaluateAll(els => els.every(el =>
+            el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)));
+        assert(await find('.cat-table .cell-gap').first().evaluate(el =>
+            el.getBoundingClientRect().right <= el.closest('.mini-table-scroll').getBoundingClientRect().right));
+    }
+
+    // Deliberately exercise both sides of a small spread, equality, and future status changes.
+    data = structuredClone(snapshot);
+    const [tie, higher, lower, resolved, closed] = data.items.filter(it => it.status === 'open');
+    for (const [it, gap] of [[tie, 0], [higher, 0.1], [lower, -0.1]]) {
+        it.gap = gap;
+        it.absGap = Math.abs(gap);
+        it.probability = it.astraLatest + gap;
+        it.sparkline.at(-1)[1] = it.probability;
+    }
+    Object.assign(resolved, { status: 'resolved', isResolved: true, resolution: 'YES' });
+    closed.status = 'closed';
+    data.summary.resolvedCount++;
+    data.summary.closedCount++;
+    data.summary.openCount = open.length - 2;
+    await load();
+    assert.equal(await text('#stat-claims'), (open.length - 2) + ' Open Predictions');
+    assert.equal(await text('#stat-resolved'), data.summary.resolvedCount + ' resolved');
+    for (const it of [tie, higher, lower]) {
+        const cell = find(`#markets-tbody tr[data-id="${it.id}"] .cell-gap`);
+        const color = await cell.evaluate(el => getComputedStyle(el).color);
+        const dotColor = await find(`.cal-svg [data-id="${it.id}"]`).evaluate(el => getComputedStyle(el).fill);
+        assert.equal(color, dotColor);
+        assert.match(await cell.textContent(), it.gap > 0 ? /^Hype / : /^Doubt /);
+    }
+    await find('[data-status="open"]').click();
+    assert.equal(await find('#stat-resolved').isVisible(), false);
+    assert.equal(await find('#markets-tbody tr[data-id]').count(), open.length - 2);
+    await find('[data-status="resolved"]').click();
+    assert.equal(await find('#markets-tbody tr[data-id]').count(), data.summary.resolvedCount);
+    assert.deepEqual(errors, []);
+    console.log(`Firefox checks passed for ${live.length} markets, four windows and five viewport widths.`);
+}
+
+(async () => {
+    const browser = await firefox.launch();
+    try {
+        await check(browser);
+    } finally {
+        await browser.close();
+    }
+})();

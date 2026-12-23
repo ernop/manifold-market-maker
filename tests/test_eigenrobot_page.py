@@ -56,8 +56,8 @@ class EigenrobotPageTests(unittest.TestCase):
         scripts = re.findall(r'<script([^>]*)>(.*?)</script>', html, flags=re.S | re.I)
         self.assertEqual(len(scripts), 1)
         attrs, body = scripts[0]
-        self.assertIn('src="app.js?v=6"', attrs)
-        self.assertIn('href="app.css?v=6"', html)
+        self.assertIn('src="app.js?v=7"', attrs)
+        self.assertIn('href="app.css?v=7"', html)
         self.assertEqual(body.strip(), '')
         # Published (indexable), using Fuseki's exact Vollkorn font stylesheet only
         self.assertNotIn('noindex', html.lower())
@@ -70,7 +70,7 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertNotIn('ernie', html.lower())
         # Summary strip, chart views, tracking rail, table & bottom analytics requirements
         self.assertNotIn('Live markets', html)
-        self.assertIn('Unique traders', html)
+        self.assertIn('id="stat-traders"', html)
         self.assertIn('id="stat-positions"', html)
         self.assertIn('id="stat-claims"', html)
         self.assertIn('id="stat-gap"', html)
@@ -89,7 +89,7 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertIn('id="weight-tbody"', html)
         self.assertIn('id="faction-tbody"', html)
         self.assertIn('id="trader-map-wrap"', html)
-        # No "pp" terminology; plain "%" only
+        # The comparison spells out points or uses "pts".
         self.assertNotIn(' pp', js)
         self.assertNotIn(' pp', html)
         # Crossed-M mana SVG icon used instead of bare U+1E40 glyph
@@ -105,6 +105,28 @@ class EigenrobotPageTests(unittest.TestCase):
         ov_block = re.search(r'\.overview-svg\s*\{([^}]*)\}', css)
         self.assertIsNotNone(ov_block)
         self.assertNotIn('min-width', ov_block.group(1))
+
+    def test_predictions_first_with_named_markets_and_fixed_columns(self):
+        html = (self.page_dir / 'index.html').read_text(encoding='utf-8')
+        js = (self.page_dir / 'app.js').read_text(encoding='utf-8')
+        title = "@eigenrobot's Astra Predictions for 2027"
+        self.assertIn(f'<title>{title}</title>', html)
+        self.assertIn(f'<h1 class="page-title">{title}</h1>', html)
+        for selector in ('stat-gap', 'overview-chart-wrap', 'rail-body', 'calibration-chart-wrap'):
+            self.assertLess(html.index('id="markets-tbody"'), html.index(f'id="{selector}"'))
+        for obsolete in ('stat-updated', 'Play-money', 'Manifold topic hub', 'refreshes every',
+                         'col-cell-id', '# Order', 'traded in 24h', 'kpi-sub', 'analysis-scope',
+                         'dashed = equal', 'sorted by Market', 'periodVolume', 'GAP_NEUTRAL'):
+            self.assertNotIn(obsolete, html + js)
+        self.assertNotRegex(js, r'#\$\{\w+\.id\}')
+        self.assertIn('active" data-range="all"', html)
+        self.assertIn('data-sort="volume"', html)
+        self.assertIn('data-sort="change24hAbs"', html)
+        self.assertIn('id="line-filters"', html)
+        self.assertIn('>Doubt/Hype</th>', html)
+        self.assertIn('Doubt or hype, relative to Astra', html)
+        self.assertIn('>Doubt</span>', html)
+        self.assertIn('>Hype</span>', html)
 
     def test_extract_prob_points_filters_zero_move_fills(self):
         bets = [
