@@ -76,6 +76,32 @@ async function check(browser) {
         change: row.querySelector('.cell-chg').textContent,
         comparison: row.querySelector('.cell-gap').textContent,
     })));
+    // Doubt/Hype and 24h change sort by signed value: hype never appears among the doubts.
+    const column = async cls => (await find(`#markets-tbody ${cls}`).allTextContents())
+        .filter(value => value !== '—').map(value => Number(value.replace('−', '-').replace('%', '')));
+    const ordered = (values, dir) => values.every((value, i) => !i || dir * (value - values[i - 1]) >= 0);
+    const checkSigned = async (cls, dir, field) => {
+        const values = await column(cls);
+        const expected = live.map(it => it[field]).filter(Number.isFinite);
+        assert.equal(values.length, expected.length);
+        assert(ordered(values, dir), `${cls} order ${dir}`);
+        assert.equal(values[0], dir > 0 ? Math.min(...expected) : Math.max(...expected));
+    };
+    assert(live.some(it => it.gap > 0) && live.some(it => it.gap < 0));
+    await checkSigned('.cell-gap', 1, 'gap');
+    await find('th[data-sort="gap"]').click();
+    await checkSigned('.cell-gap', -1, 'gap');
+    await find('[data-preset="doubt"]').click();
+    await checkSigned('.cell-gap', 1, 'gap');
+    await find('[data-preset="hype"]').click();
+    await checkSigned('.cell-gap', -1, 'gap');
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('sort'), 'hype');
+    await find('th[data-sort="change24h"]').click();
+    await checkSigned('.cell-chg', -1, 'change24h');
+    await find('th[data-sort="change24h"]').click();
+    await checkSigned('.cell-chg', 1, 'change24h');
+    await find('[data-preset="movers"]').click();
+    assert(ordered((await column('.cell-chg')).map(Math.abs), -1));
     await find('[data-preset="volume"]').click();
     const original = await rows();
     const sorted = live.slice().sort((a, b) => b.volume - a.volume);

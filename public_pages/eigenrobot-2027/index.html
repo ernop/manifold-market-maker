@@ -19,8 +19,8 @@
     <meta name="twitter:image" content="https://fuseki.net/eigenrobot-2027/preview.png" />
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
     <link href="https://fonts.googleapis.com/css?family=Vollkorn&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="app.css?v=10" />
-    <script src="app.js?v=10" defer></script>
+    <link rel="stylesheet" href="app.css?v=11" />
+    <script src="app.js?v=11" defer></script>
 </head>
 <body class="static-article">
     <div class="ai-disclosure" role="note">
@@ -90,13 +90,15 @@
                 <div class="table-controls">
                     <div class="control-group sort-pills" role="group" aria-label="Quick sort">
                         <span class="control-label">Sort</span>
-                        <button type="button" class="pill pill-sm active" data-preset="absGap">Largest difference</button>
+                        <button type="button" class="pill pill-sm active" data-preset="doubt">Most doubt</button>
+                        <button type="button" class="pill pill-sm" data-preset="hype">Most hype</button>
                         <button type="button" class="pill pill-sm" data-preset="movers">24h movers</button>
                         <button type="button" class="pill pill-sm" data-preset="volume">Volume</button>
                         <button type="button" class="pill pill-sm" data-preset="traders">Traders</button>
                     </div>
                     <select id="mobile-sort" class="mobile-sort-select" aria-label="Sort claims">
-                        <option value="absGap">Largest difference</option>
+                        <option value="doubt">Most doubt</option>
+                        <option value="hype">Most hype</option>
                         <option value="movers">24h movers</option>
                         <option value="volume">Volume</option>
                         <option value="traders">Traders</option>
@@ -135,8 +137,8 @@
                             <th class="sortable col-cell-sec" data-sort="section" scope="col" title="Category filter">Category</th>
                             <th class="num sortable col-cell-astra" data-sort="astraLatest" scope="col" title="Astra 6.3 prediction (%)">Astra</th>
                             <th class="num sortable col-cell-market" data-sort="probability" scope="col" title="Current Manifold probability (%)">Market</th>
-                            <th class="num sortable col-cell-gap" data-sort="absGap" scope="col" title="Doubt at or below Astra, Hype above. Difference in percentage points.">Doubt/Hype</th>
-                            <th class="num sortable col-cell-chg" data-sort="change24hAbs" scope="col" title="Change in market probability in percentage points over the last 24 hours">24h &#916;</th>
+                            <th class="num sortable col-cell-gap" data-sort="gap" scope="col" title="Doubt at or below Astra, Hype above. Difference in percentage points.">Doubt/Hype</th>
+                            <th class="num sortable col-cell-chg" data-sort="change24h" scope="col" title="Change in market probability in percentage points over the last 24 hours">24h &#916;</th>
                             <th class="center col-cell-spark" scope="col" id="th-spark" title="Manifold probability history over the selected window. The dashed line marks Astra.">Market history</th>
                             <th class="num sortable col-cell-traders" data-sort="traders" scope="col" title="Unique traders on this market">Traders</th>
                             <th class="num sortable col-cell-volume" data-sort="volume" scope="col" title="Total mana traded since launch">Volume</th>

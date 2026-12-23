@@ -58,8 +58,8 @@ class EigenrobotPageTests(unittest.TestCase):
         scripts = re.findall(r'<script([^>]*)>(.*?)</script>', html, flags=re.S | re.I)
         self.assertEqual(len(scripts), 1)
         attrs, body = scripts[0]
-        self.assertIn('src="app.js?v=10"', attrs)
-        self.assertIn('href="app.css?v=10"', html)
+        self.assertIn('src="app.js?v=11"', attrs)
+        self.assertIn('href="app.css?v=11"', html)
         self.assertEqual(body.strip(), '')
         # Published (indexable), using Fuseki's exact Vollkorn font stylesheet only
         self.assertNotIn('noindex', html.lower())
@@ -119,12 +119,13 @@ class EigenrobotPageTests(unittest.TestCase):
             self.assertLess(html.index('id="markets-tbody"'), html.index(f'id="{selector}"'))
         for obsolete in ('stat-updated', 'Play-money', 'Manifold topic hub', 'refreshes every',
                          'col-cell-id', '# Order', 'traded in 24h', 'kpi-sub', 'analysis-scope',
-                         'dashed = equal', 'sorted by Market', 'periodVolume', 'GAP_NEUTRAL', 'data-rail-tab', 'data-chart-view="selected"'):
+                         'dashed = equal', 'sorted by Market', 'periodVolume', 'GAP_NEUTRAL', 'data-rail-tab', 'absGap', 'data-chart-view="selected"'):
             self.assertNotIn(obsolete, html + js)
         self.assertNotRegex(js, r'#\$\{\w+\.id\}')
         self.assertIn('active" data-range="all"', html)
         self.assertIn('data-sort="volume"', html)
-        self.assertIn('data-sort="change24hAbs"', html)
+        self.assertIn('data-sort="change24h"', html)
+        self.assertIn('data-sort="gap"', html)
         self.assertIn('id="line-filters"', html)
         self.assertIn('>Doubt/Hype</th>', html)
         self.assertIn('Doubt or hype, relative to Astra', html)

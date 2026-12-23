@@ -31,11 +31,11 @@
         pinnedOnly: false,
         pinned: new Set(),
         sorts: [
-            { field: 'absGap', dir: 'desc' },
+            { field: 'gap', dir: 'asc' },
             { field: 'traders', dir: 'desc' },
             { field: 'title', dir: 'asc' },
         ],
-        activePreset: 'absGap',
+        activePreset: 'doubt',
         acctMode: 'all',      // 'all' | 'humans'
         weightMode: 'logVoice', // 'logVoice' | 'equal' | 'quad' | 'raw'
         sections: new Set(),
@@ -46,15 +46,20 @@
     };
 
     const PRESETS = {
-        absGap: [
-            { field: 'absGap', dir: 'desc' },
+        doubt: [
+            { field: 'gap', dir: 'asc' },
+            { field: 'traders', dir: 'desc' },
+            { field: 'title', dir: 'asc' },
+        ],
+        hype: [
+            { field: 'gap', dir: 'desc' },
             { field: 'traders', dir: 'desc' },
             { field: 'title', dir: 'asc' },
         ],
         movers: [
-            { field: 'change24hAbs', dir: 'desc' },
+            { field: 'change24hAbs', dir: 'desc' }, // Moves in either direction count. The column itself sorts by sign.
             { field: 'volume', dir: 'desc' },
-            { field: 'absGap', dir: 'desc' },
+            { field: 'title', dir: 'asc' },
         ],
         volume: [
             { field: 'volume', dir: 'desc' },
@@ -73,8 +78,8 @@
         section: 'asc',
         astraLatest: 'desc',
         probability: 'desc',
-        absGap: 'desc',
-        change24hAbs: 'desc',
+        gap: 'asc',
+        change24h: 'desc',
         traders: 'desc',
         volume: 'desc',
         lastBetTime: 'desc',
@@ -431,7 +436,7 @@
             params.set('pin', Array.from(state.pinned).sort((a, b) => a - b).join(','));
         }
         if (state.query.trim()) params.set('q', state.query.trim());
-        if (state.activePreset && state.activePreset !== 'absGap') params.set('sort', state.activePreset);
+        if (state.activePreset && state.activePreset !== 'doubt') params.set('sort', state.activePreset);
         const nextHash = params.toString() ? '#' + params.toString() : '';
         if (window.location.hash !== nextHash) {
             try {
