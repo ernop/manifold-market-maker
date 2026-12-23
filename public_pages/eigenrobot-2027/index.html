@@ -4,23 +4,23 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@eigenrobot's Astra Predictions for 2027</title>
-    <meta name="description" content="Manifold prices, trading volume and Astra’s forecasts for @eigenrobot’s 2027 predictions." />
+    <meta name="description" content="An AI made 89 predictions for 2027. People are betting on whether it is right." />
     <link rel="canonical" href="https://fuseki.net/eigenrobot-2027/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="@eigenrobot's Astra Predictions for 2027" />
-    <meta property="og:description" content="Manifold prices, trading volume and Astra’s forecasts for @eigenrobot’s 2027 predictions." />
+    <meta property="og:description" content="An AI made 89 predictions for 2027. People are betting on whether it is right." />
     <meta property="og:url" content="https://fuseki.net/eigenrobot-2027/" />
     <meta property="og:site_name" content="Fuseki.net" />
     <meta property="og:image" content="https://fuseki.net/eigenrobot-2027/preview.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="@eigenrobot's Astra Predictions for 2027" />
-    <meta name="twitter:description" content="Manifold prices, trading volume and Astra’s forecasts for @eigenrobot’s 2027 predictions." />
+    <meta name="twitter:description" content="An AI made 89 predictions for 2027. People are betting on whether it is right." />
     <meta name="twitter:image" content="https://fuseki.net/eigenrobot-2027/preview.png" />
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
     <link href="https://fonts.googleapis.com/css?family=Vollkorn&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="app.css?v=9" />
-    <script src="app.js?v=9" defer></script>
+    <link rel="stylesheet" href="app.css?v=10" />
+    <script src="app.js?v=10" defer></script>
 </head>
 <body class="static-article">
     <div class="ai-disclosure" role="note">
@@ -35,6 +35,7 @@
         <div class="intro" id="predictions">
             <h1 class="page-title">@eigenrobot's Astra Predictions for 2027</h1>
             <nav aria-label="Prediction charts">
+                <a href="about.html">About the project</a>
                 <a href="#history">History &amp; movers ↓</a>
                 <a href="#comparisons">Doubt &amp; hype ↓</a>
             </nav>
@@ -42,6 +43,7 @@
         <div id="load-error" class="load-error" role="alert" hidden></div>
 
         <section class="series-summary" aria-label="Series summary">
+            <p id="stat-gap" hidden></p>
             <div>
                 <span id="stat-claims">—</span>
                 <span id="stat-closed" hidden></span>
@@ -148,11 +150,7 @@
             </div>
         </section>
 
-        <div class="section-heading" id="history">
-            <h2 id="stat-gap"></h2>
-            <a href="#predictions">Predictions ↑</a>
-        </div>
-        <section class="hub-grid" aria-label="Market history and biggest moves">
+        <section class="hub-grid" id="history" aria-label="Market history and biggest moves">
             <article class="hub-card chart-card">
                 <div class="card-bar">
                     <div class="card-title-group">
@@ -162,7 +160,6 @@
                         <div class="seg-group" role="group" aria-label="Chart view">
                             <button type="button" class="pill pill-sm active" data-chart-view="summary">Summary</button>
                             <button type="button" class="pill pill-sm" data-chart-view="categories">Categories</button>
-                            <button type="button" class="pill pill-sm" data-chart-view="selected" id="view-selected-btn">Selected</button>
                             <button type="button" class="pill pill-sm" data-chart-view="all">All lines</button>
                         </div>
                         <div class="seg-group" role="group" aria-label="Vertical scale">
@@ -177,12 +174,9 @@
                 <div class="selected-tray" id="selected-tray" hidden></div>
             </article>
 
-            <aside class="hub-card rail-card" aria-label="Biggest moves and category summary">
-                <div class="card-bar rail-bar">
-                    <div class="seg-group" role="group" aria-label="Side panel">
-                        <button type="button" class="pill pill-sm active" data-rail-tab="movers" id="rail-movers-tab">Biggest moves</button>
-                        <button type="button" class="pill pill-sm" data-rail-tab="categories">Categories</button>
-                    </div>
+            <aside class="hub-card rail-card" aria-labelledby="movers-title">
+                <div class="card-bar">
+                    <h2 class="card-title" id="movers-title">Biggest moves</h2>
                 </div>
                 <div class="rail-body" id="rail-body"></div>
             </aside>
@@ -230,6 +224,31 @@
                     <div class="chart-box" id="calibration-chart-wrap"></div>
                 </article>
             </div>
+
+            <article class="analysis-card analysis-card-wide" id="price-movers">
+                <div class="card-head">
+                    <h3 class="panel-title">Who moved the prices</h3>
+                </div>
+                <div class="mini-table-scroll">
+                    <table class="mini-table movers-table" aria-label="Average price change caused by each account">
+                        <colgroup>
+                            <col class="m-name" />
+                            <col class="m-n" />
+                            <col class="m-effect" />
+                            <col class="m-bar" />
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th scope="col">Account</th>
+                                <th class="num" scope="col" title="Open predictions this account has traded">Traded</th>
+                                <th class="num" scope="col" title="Price changes caused by this account since launch, averaged over the open predictions shown">Average effect</th>
+                                <th scope="col"><span class="sr-only">Size of effect</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="price-movers-tbody"></tbody>
+                    </table>
+                </div>
+            </article>
 
             <details class="analysis-details" id="trader-details">
                 <summary class="analysis-details-summary">
@@ -339,6 +358,8 @@
 
     <footer class="page-wrap site-footer">
         <a href="/">fuseki.net</a>
+        <span class="sep">&#183;</span>
+        <a href="about.html">About the project</a>
         <span class="sep">&#183;</span>
         <a href="https://manifold.markets/topic/eigenrobot-2027" target="_blank" rel="noopener">Manifold series</a>
         <span class="sep">&#183;</span>

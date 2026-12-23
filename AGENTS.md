@@ -17,6 +17,7 @@ All product choices, guides, research, operational facts, and durable working kn
 - [Operation and local deployment](docs/operations.md): service, hostname, Caddy, Firefox, checks and recovery.
 - [Navier–Stokes market research](docs/navier-stokes-research.md): existing market, date-versus-validation distinction, draft status and sources.
 - [Reddit illustration retirement market](docs/reddit-illustrations-research.md): image references with direct URLs, existing-market search, complete-retirement criteria, and open scope/date choices.
+- [Goals of the Astra 2027 predictions project](docs/eigenrobot-2027-goals.md): why it exists, what it tests, how results will be judged, and what could come next. This is also the text of the public About page.
 - [`@eigenrobot` / Astra 6.3 2027 markets](docs/eigenrobot-2027-markets.md): source tweet chain, duplicate check, verified Manifold API limits and topic IDs, meta-resolution rules, and the 9-draft series plan.
 - [GitHub and repository](docs/github.md): account audit, public repository, and publishing conventions.
 - [Draft index](drafts/README.md): all local market drafts.

@@ -8,11 +8,11 @@
     const DOUBT = '#b91c1c';
     const HYPE = '#087746';
     const EQUAL = '#687380';
-    const DELTA_NEUTRAL = 0.5; // +/- 0.5% treated as flat over period
     const STORAGE_PINS_KEY = 'eigenrobot2027_pins_v1';
     const STORAGE_MOBILE_COLS_KEY = 'eigenrobot2027_mobile_cols_v1';
 
     const FEATURED_MOVES = 6; // Existing overview size. All movers remain available in the expanded list.
+    const NAMED_ACCOUNTS = 5; // The remaining accounts are combined in one row, so the table always adds up.
     const WINDOWS = {
         all: { volume: 'volume', change: 'sinceLaunch', label: 'since launch' },
         '24h': { volume: 'vol24h', change: 'change24h', label: '24h' },
@@ -25,9 +25,8 @@
         lastFetchMs: 0,
         range: 'all',          // '24h' | '7d' | '30d' | 'all'
         statusFilter: 'all',  // 'all' | 'open' | 'closed' | 'resolved'
-        chartView: 'summary', // 'summary' | 'categories' | 'selected' | 'all'
+        chartView: 'summary', // 'summary' | 'categories' | 'all'
         chartMode: 'delta',   // 'delta' (vs. Astra 0%) | 'price' (0-100%)
-        railTab: 'movers',    // 'movers' | 'categories'
         mobileCols: 'compact', // 'compact' | 'full'
         pinnedOnly: false,
         pinned: new Set(),
@@ -384,13 +383,11 @@
         const range = params.get('range');
         if (['24h', '7d', '30d', 'all'].includes(range)) state.range = range;
         const view = params.get('view');
-        if (['summary', 'categories', 'selected', 'all'].includes(view)) state.chartView = view;
+        if (['summary', 'categories', 'all'].includes(view)) state.chartView = view;
         const scale = params.get('scale');
         if (['delta', 'price'].includes(scale)) state.chartMode = scale;
         const st = params.get('status');
         if (['all', 'open', 'closed', 'resolved'].includes(st)) state.statusFilter = st;
-        const rail = params.get('rail');
-        if (['movers', 'categories'].includes(rail)) state.railTab = rail;
         state.hiddenLines = new Set(params.getAll('hide'));
         const cat = params.get('cat');
         if (cat) {
@@ -427,7 +424,6 @@
         if (state.chartView !== 'summary') params.set('view', state.chartView);
         if (state.chartMode !== 'delta') params.set('scale', state.chartMode);
         if (state.statusFilter !== 'all') params.set('status', state.statusFilter);
-        if (state.railTab !== 'movers') params.set('rail', state.railTab);
         if (state.sections.size > 0) {
             params.set('cat', Array.from(state.sections).sort((a, b) => a.localeCompare(b)).join(','));
         }
@@ -798,7 +794,6 @@
         const legend = document.getElementById('overview-legend');
         const caption = {
             summary: state.pinned.size ? 'Pinned predictions' : 'Biggest moves',
-            selected: state.pinned.size ? 'Pinned predictions' : 'Biggest moves',
             categories: 'Category averages',
             all: 'All predictions',
         }[state.chartView];
@@ -935,19 +930,16 @@
         renderLineFilters(available);
         const liveItems = available.filter((it) => !state.hiddenLines.has(it.section));
         const pins = liveItems.filter((it) => state.pinned.has(it.id));
-        const focused = state.chartView === 'summary' || state.chartView === 'selected';
+        const focused = state.chartView === 'summary';
         const chartItems = focused ? (state.pinned.size ? pins : biggestMovers(liveItems).slice(0, FEATURED_MOVES)) : liveItems;
-        const volItems = state.chartView === 'selected' ? chartItems : liveItems;
         wrap.replaceChildren();
         renderSelectedTray(focused ? pins : []);
         document.getElementById('overview-legend').replaceChildren();
-        if (!volItems.length) {
+        if (!liveItems.length) {
             const empty = document.createElement('div');
             empty.className = 'empty-row';
             empty.textContent = !available.length ? 'No market history matches these filters.'
-                : !liveItems.length ? 'All categories are hidden.'
-                : state.pinned.size ? 'No pinned predictions in these categories.'
-                : 'No moves in this window.';
+                : 'All categories are hidden.';
             wrap.appendChild(empty);
             return;
         }
@@ -974,7 +966,7 @@
         if (isDelta) {
             let lo = -25;
             let hi = 15;
-            for (const it of volItems) {
+            for (const it of liveItems) {
                 for (const [ts, pct] of extractWindowSeries(it, win.tMin, win.tMax)) {
                     const diff = pct - astraAt(it, ts);
                     if (diff < lo) lo = diff;
@@ -990,7 +982,7 @@
         }
         const yFor = (val) => PLOT_T + PLOT_H * (1 - (Math.max(yMin, Math.min(yMax, Number(val))) - yMin) / (yMax - yMin));
 
-        const volObj = buildVolumeBins(volItems, win.tMin, win.tMax, plotW);
+        const volObj = buildVolumeBins(liveItems, win.tMin, win.tMax, plotW);
         renderChartLegend(isDelta);
 
         const svg = svgEl('svg', {
@@ -1290,18 +1282,16 @@
         return items.reduce((sum, it) => sum + Math.round(it[field] * 10), 0) / (10 * items.length);
     }
 
-    function categoryRows(live) {
-        const { change, volume } = WINDOWS[state.range];
+    // Open predictions only. After resolution the price is an outcome, not a forecast.
+    function categoryRows(open) {
+        const { volume } = WINDOWS[state.range];
         const rows = [];
-        for (const [sec, items] of Map.groupBy(live, (it) => it.section)) {
-            const moved = items.filter((it) => Number.isFinite(it[change]));
+        for (const [sec, items] of Map.groupBy(open, (it) => it.section)) {
             rows.push({
                 sec, n: items.length,
                 avgA: average(items, 'astraLatest'),
                 avgM: average(items, 'probability'),
                 avgG: average(items, 'gap'),
-                avgD: average(moved, change),
-                nD: moved.length,
                 vol: items.reduce((sum, it) => sum + it[volume], 0),
             });
         }
@@ -1312,63 +1302,9 @@
         const body = document.getElementById('rail-body');
         const liveVis = visibleAll.filter((it) => it.live);
         const period = WINDOWS[state.range];
-        document.getElementById('rail-movers-tab').textContent = `Biggest moves (${period.label})`;
-
-        document.querySelectorAll('.pill[data-rail-tab]').forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.railTab === state.railTab);
-        });
+        document.getElementById('movers-title').textContent = `Biggest moves (${period.label})`;
 
         body.textContent = '';
-
-        if (state.railTab === 'categories') {
-            const rows = categoryRows(liveVis);
-            const table = document.createElement('table');
-            table.className = 'rail-cat-table';
-            table.setAttribute('aria-label', 'Category summary filter');
-            const thead = document.createElement('thead');
-            const htr = document.createElement('tr');
-            for (const [txt, cls] of [['Category', ''], ['N', 'num'], ['Doubt/Hype', 'num'], [state.range === 'all' ? 'Δ launch' : `${period.label} Δ`, 'num']]) {
-                const th = document.createElement('th');
-                if (cls) th.className = cls;
-                th.textContent = txt;
-                htr.appendChild(th);
-            }
-            thead.appendChild(htr);
-            table.appendChild(thead);
-
-            const tbody = document.createElement('tbody');
-            for (const r of rows) {
-                const { avgD } = r;
-                const tr = document.createElement('tr');
-                if (state.sections.has(r.sec)) tr.className = 'row-selected';
-                tr.title = state.sections.has(r.sec) ? `Remove ${r.sec} filter` : `Filter by ${r.sec}`;
-                tr.addEventListener('click', () => toggleSection(r.sec));
-
-                const tdS = document.createElement('td');
-                tdS.textContent = r.sec;
-                tr.appendChild(tdS);
-
-                const tdN = document.createElement('td');
-                tdN.className = 'num cell-muted';
-                tdN.textContent = String(r.n);
-                tr.appendChild(tdN);
-
-                tr.appendChild(comparisonCell(r.avgG, r.avgM, r.avgA));
-
-                const tdD = document.createElement('td');
-                tdD.className = 'num ' + (
-                    avgD === null ? 'cell-muted' : avgD <= -DELTA_NEUTRAL ? 'gap-neg' : avgD >= DELTA_NEUTRAL ? 'gap-pos' : 'gap-zero'
-                );
-                tdD.textContent = avgD === null ? '\u2014' : fmtSignedPct(avgD, 1);
-                tdD.title = `${r.nD} of ${r.n} markets have a ${period.label} baseline`;
-                tr.appendChild(tdD);
-
-                tbody.appendChild(tr);
-            }
-            table.appendChild(tbody);
-            body.appendChild(table);
-            return;
-        }
 
         // Biggest movers list
         const movers = biggestMovers(liveVis);
@@ -1406,7 +1342,7 @@
             const nums = document.createElement('div');
             nums.className = 'mover-nums';
             const del = document.createElement('span');
-            del.className = 'mover-delta ' + (dVal > 0 ? 'gap-pos' : 'gap-neg');
+            del.className = 'mover-delta';
             del.textContent = (dVal > 0 ? '\u25b2 ' : '\u25bc ') + fmtPct(Math.abs(dVal), 1);
             nums.appendChild(del);
             li.appendChild(nums);
@@ -1595,6 +1531,34 @@
         bar.appendChild(clr);
     }
 
+    // The sum of the probabilities is the number of predictions each forecaster expects to come true.
+    function renderHeadline(open) {
+        const el = document.getElementById('stat-gap');
+        el.hidden = !open.length;
+        el.replaceChildren();
+        if (!open.length) return;
+        const n = open.length;
+        const gap = average(open, 'gap');
+        const strong = (text) => {
+            const b = document.createElement('strong');
+            b.textContent = text;
+            return b;
+        };
+        if (n === 1) {
+            el.append('Astra says ', strong(fmtPct(open[0].astraLatest)), '. The market says ', strong(fmtPct(open[0].probability)), '. ');
+        } else {
+            // Whole tenths keep an exact half from rounding down.
+            const expected = (field) => strong(String(Math.round(open.reduce((sum, it) => sum + Math.round(it[field] * 10), 0) / 1000)));
+            el.append('Astra expects ', expected('astraLatest'), ` of ${n} to come true. The market expects `, expected('probability'), '. ');
+        }
+        const tag = document.createElement('span');
+        const { name, cls } = sentiment(gap);
+        tag.className = 'headline-gap ' + cls;
+        tag.textContent = `${comparison(Math.abs(gap)).replace('+', '')} ${name}`;
+        tag.title = 'Average difference between the market and Astra, in percentage points. Every open prediction counts equally.';
+        el.append(tag);
+    }
+
     function renderSummary(visible) {
         const s = state.data.summary;
         const live = visible.filter((it) => it.live);
@@ -1619,24 +1583,7 @@
         document.getElementById('stat-traders').textContent = `${traders.toLocaleString('en-US')} trader${traders === 1 ? '' : 's'}`;
         document.getElementById('stat-positions').textContent = `${positions.toLocaleString('en-US')} position${positions === 1 ? '' : 's'}`;
 
-        const heading = document.getElementById('stat-gap');
-        heading.replaceChildren();
-        if (open.length) {
-            const mean = average(open, 'gap');
-            const tag = document.createElement('strong');
-            tag.className = sentiment(mean).cls;
-            tag.textContent = sentiment(mean).name;
-            const magnitude = Math.abs(mean);
-            const points = magnitude < 0.05 ? 'less than 0.1' : magnitude.toFixed(1);
-            const unit = points === '1.0' ? 'point' : 'points';
-            const difference = mean === 0 ? 'match Astra' :
-                `average ${points} percentage ${unit} ${mean > 0 ? 'above' : 'below'} Astra`;
-            heading.append(tag, ` · Market prices ${difference}`);
-            heading.title = `Equal weight per open prediction (${open.length} of ${s.openCount})`;
-        } else {
-            heading.textContent = 'Market history';
-            heading.removeAttribute('title');
-        }
+        renderHeadline(open);
 
         // Hide dead controls when not applicable
         const unlaunched = s.totalCount - s.liveCount;
@@ -1656,11 +1603,6 @@
             pinOnlyBtn.hidden = state.pinned.size === 0;
             pinOnlyBtn.classList.toggle('active', state.pinnedOnly);
             pinOnlyBtn.textContent = `Pinned only (${state.pinned.size})`;
-        }
-
-        const selBtn = document.getElementById('view-selected-btn');
-        if (selBtn) {
-            selBtn.textContent = state.pinned.size > 0 ? `Selected (${state.pinned.size})` : 'Selected';
         }
 
         const scopeCount = document.getElementById('scope-count');
@@ -1872,9 +1814,6 @@
                 }
             } else {
                 tdChg.textContent = fmtSignedPct(dVal, 1);
-                if (dVal <= -DELTA_NEUTRAL) tdChg.classList.add('gap-neg');
-                else if (dVal >= DELTA_NEUTRAL) tdChg.classList.add('gap-pos');
-                else tdChg.classList.add('gap-zero');
                 tdChg.title = 'Probability change over the last 24 hours';
             }
             tr.appendChild(tdChg);
@@ -1938,8 +1877,7 @@
         const tbody = document.getElementById('cat-breakdown-tbody');
         document.getElementById('category-volume').textContent = state.range === 'all' ? 'Volume' : `${state.range} vol`;
         if (!tbody || !state.data) return;
-        const live = visible.filter((it) => it.live);
-        const rows = categoryRows(live);
+        const rows = categoryRows(visible.filter((it) => it.status === 'open'));
         tbody.textContent = '';
         for (const r of rows) {
             const tr = document.createElement('tr');
@@ -1971,6 +1909,55 @@
             appendMana(tdV, r.vol);
             tr.appendChild(tdV);
 
+            tbody.appendChild(tr);
+        }
+    }
+
+    // Each trade moves one price from probBefore to probAfter, so the effects add up to the whole change since launch.
+    function renderPriceMovers(visible) {
+        const open = visible.filter((it) => it.status === 'open');
+        document.getElementById('price-movers').hidden = !open.length;
+        const tbody = document.getElementById('price-movers-tbody');
+        tbody.replaceChildren();
+        if (!open.length) return;
+        const accounts = new Map();
+        for (const it of open) {
+            it.traderIdx.forEach((idx, i) => {
+                const acc = accounts.get(idx) || { bot: state.data.traders[idx].bot, move: 0, n: 0 };
+                acc.move += it.traderMoves[i] / open.length;
+                acc.n += 1;
+                accounts.set(idx, acc);
+            });
+        }
+        const ranked = [...accounts.values()].sort((a, b) => Math.abs(b.move) - Math.abs(a.move));
+        const named = ranked.slice(0, NAMED_ACCOUNTS);
+        const rest = ranked.slice(NAMED_ACCOUNTS);
+        const total = (list) => list.reduce((sum, acc) => sum + acc.move, 0);
+        const rows = named.map((acc, i) => [`${acc.bot ? 'Bot' : 'Trader'} ${String.fromCharCode(65 + i)}`, acc.move, acc.n]);
+        if (rest.length) rows.push([`${rest.length} other${rest.length === 1 ? '' : 's'}`, total(rest), null]);
+        const scale = Math.max(...rows.map((row) => Math.abs(row[1])));
+        rows.push(['All accounts', total(ranked), open.length]);
+        for (const [name, move, n] of rows) {
+            const tr = document.createElement('tr');
+            if (name === 'All accounts') tr.className = 'row-total';
+            const label = document.createElement('td');
+            label.textContent = name;
+            const effect = document.createElement('td');
+            const shown = Number(move.toFixed(1));
+            effect.className = 'num cell-gap ' + sentiment(shown).cls;
+            effect.textContent = fmtSignedPct(shown, 1);
+            const barCell = document.createElement('td');
+            if (name !== 'All accounts' && scale > 0) {
+                const bar = document.createElement('span');
+                bar.className = 'effect-bar';
+                bar.style.width = `${100 * Math.abs(move) / scale}%`;
+                bar.style.background = sentiment(move).color;
+                barCell.appendChild(bar);
+            }
+            const count = document.createElement('td');
+            count.className = 'num';
+            count.textContent = n === null ? '' : String(n);
+            tr.append(label, count, effect, barCell);
             tbody.appendChild(tr);
         }
     }
@@ -2519,6 +2506,7 @@
 
         renderCategoryBreakdown(visibleAll);
         renderCalibrationChart(visibleAll);
+        renderPriceMovers(visibleAll);
 
         const { active, openHumans, openBots, hiddenBots, flatCount } = computeTraderProfiles();
         const covEl = document.getElementById('trader-coverage');
@@ -2605,7 +2593,7 @@
         document.querySelectorAll('.pill[data-chart-view]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const v = btn.dataset.chartView;
-                if (!['summary', 'categories', 'selected', 'all'].includes(v)) return;
+                if (!['summary', 'categories', 'all'].includes(v)) return;
                 state.chartView = v;
                 renderAll();
             });
@@ -2616,15 +2604,6 @@
                 const mode = btn.dataset.chartMode;
                 if (mode !== 'price' && mode !== 'delta') return;
                 state.chartMode = mode;
-                renderAll();
-            });
-        });
-
-        document.querySelectorAll('.pill[data-rail-tab]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const tab = btn.dataset.railTab;
-                if (tab !== 'movers' && tab !== 'categories') return;
-                state.railTab = tab;
                 renderAll();
             });
         });

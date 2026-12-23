@@ -105,8 +105,7 @@ main.page-wrap {
     padding-bottom: 16px;
 }
 
-.intro,
-.section-heading {
+.intro {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -122,15 +121,9 @@ main.page-wrap {
     gap: 4px 18px;
 }
 
-.intro nav a,
-.section-heading a {
+.intro nav a {
     font-size: 0.86rem;
     white-space: nowrap;
-}
-
-.section-heading h2 {
-    font: normal 1.35rem/1.3 var(--font-serif);
-    margin: 0;
 }
 
 .intro h1.page-title {
@@ -175,6 +168,20 @@ main.page-wrap {
 }
 
 .series-summary > div > span {
+    white-space: nowrap;
+}
+
+#stat-gap {
+    flex: 1 0 100%;
+    margin: 0;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-soft);
+    font: normal 1.35rem/1.35 var(--font-serif);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.headline-gap {
+    font-weight: 600;
     white-space: nowrap;
 }
 
@@ -662,64 +669,11 @@ main.page-wrap {
     font-size: 0.82rem;
 }
 
-.rail-cat-table th:nth-child(2) { width: 34px; }
-.rail-cat-table th:nth-child(3) { width: 112px; }
-.rail-cat-table th:nth-child(4) { width: 74px; }
-
 .rail-empty {
     padding: 18px 8px;
     text-align: center;
     font-size: 0.84rem;
     color: var(--muted);
-}
-
-.rail-cat-table {
-    min-width: 350px;
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-    font-size: 0.81rem;
-    line-height: 1.35;
-}
-
-.rail-cat-table th,
-.rail-cat-table td {
-    padding: 6px 4px;
-    border-bottom: 1px solid var(--border-soft);
-    vertical-align: top;
-    font-variant-numeric: tabular-nums;
-}
-
-.rail-cat-table thead th {
-    color: var(--muted);
-    font-size: 0.69rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    border-bottom: 1px solid var(--border);
-    text-align: left;
-}
-
-.rail-cat-table th.num,
-.rail-cat-table td.num {
-    text-align: right;
-    white-space: nowrap;
-}
-
-.rail-cat-table tbody tr {
-    cursor: pointer;
-}
-
-.rail-cat-table tbody tr:hover {
-    background: #f5f7ff;
-}
-
-.rail-cat-table tbody tr.row-selected {
-    background: #eef2ff;
-}
-
-.rail-cat-table tbody tr:last-child td {
-    border-bottom: 0;
 }
 
 /* Table card */
@@ -939,9 +893,12 @@ main.page-wrap {
     font-weight: 400;
 }
 
-.cell-gap,
-.cell-chg {
+.cell-gap {
     font-weight: 600;
+}
+
+.cell-chg {
+    color: var(--ink-soft);
 }
 
 .gap-neg {
@@ -950,11 +907,6 @@ main.page-wrap {
 
 .gap-pos {
     color: var(--hype);
-}
-
-.gap-zero {
-    color: var(--muted);
-    font-weight: 400;
 }
 
 .cell-last {
@@ -1006,6 +958,7 @@ main.page-wrap {
     color: var(--muted);
 }
 
+#history,
 #comparisons {
     scroll-margin-top: 14px;
 }
@@ -1027,6 +980,30 @@ main.page-wrap {
 
 .analysis-card-wide {
     margin-bottom: 4px;
+}
+
+#price-movers {
+    margin-bottom: 14px;
+}
+
+.m-name { width: 116px; }
+.m-effect { width: 112px; }
+.m-bar { width: auto; }
+.m-n { width: 76px; }
+
+.mini-table.movers-table td:last-child { padding-left: 14px; }
+
+.effect-bar {
+    display: block;
+    height: 0.8em;
+    margin-top: 0.25em;
+    min-width: 1px;
+    border-radius: 2px;
+}
+
+.mini-table .row-total td {
+    border-top: 1px solid var(--border);
+    font-weight: 600;
 }
 
 .card-head {
@@ -1370,7 +1347,6 @@ tr.row-selected .weight-radio {
         padding: 9px 10px;
         column-gap: 14px;
     }
-    .section-heading h2 { font-size: 1.17rem; }
     .filter-inputs {
         width: 100%;
     }
@@ -1425,9 +1401,45 @@ tr.row-selected .weight-radio {
     .line-filters input { width: 16px; height: 16px; }
     .mini-table-scroll { overscroll-behavior-inline: contain; }
     .cat-table { min-width: 456px; }
+    .movers-table th.num { white-space: normal; }
+    .m-name { width: 88px; }
+    .m-effect { width: 74px; }
+    .m-n { width: 62px; }
     .cat-table td, .cat-table th { padding-inline: 4px; }
     .c-pct { width: 59px; }
     .c-gap { width: 105px; }
     .c-n { width: 44px; }
     .c-vol { width: 76px; }
+}
+
+/* About page */
+.prose {
+    max-width: 44rem;
+    font-size: 1.04rem;
+    line-height: 1.62;
+}
+
+.prose h1 {
+    font: normal clamp(1.75rem, 3.1vw, 2.2rem)/1.15 var(--font-serif);
+    letter-spacing: -0.4px;
+    margin: 0 0 0.7em;
+}
+
+.prose h2 {
+    font: normal 1.45rem/1.3 var(--font-serif);
+    margin: 1.7em 0 0.45em;
+}
+
+.prose p {
+    margin: 0 0 0.95em;
+}
+
+.prose ul,
+.prose ol {
+    margin: 0 0 1.1em;
+    padding-left: 1.35em;
+}
+
+.prose li {
+    margin-bottom: 0.5em;
 }

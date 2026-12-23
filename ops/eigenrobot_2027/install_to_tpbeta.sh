@@ -11,6 +11,7 @@ OPS_DIR="${REPO_ROOT}/ops/eigenrobot_2027"
 ssh "$REMOTE_ROOT" 'rm -rf /tmp/eigenrobot-2027.deploy && mkdir -p /tmp/eigenrobot-2027.deploy'
 scp -q \
     "${PAGE_DIR}/index.html" \
+    "${PAGE_DIR}/about.html" \
     "${PAGE_DIR}/app.css" \
     "${PAGE_DIR}/app.js" \
     "${PAGE_DIR}/preview.png" \
@@ -34,8 +35,14 @@ install -o root -g root -m 644 "$STAGE/fuseki4-ai-eigenrobot-refresh.timer" /etc
 
 chmod 755 /srv/fuseki-static
 install -d -o root -g root -m 755 "$DST"
+
+# Publish data in the new format first. The current page ignores fields it does not use.
+systemctl daemon-reload
+systemctl enable --now fuseki4-ai-eigenrobot-refresh.timer
+systemctl start fuseki4-ai-eigenrobot-refresh.service
+
 chmod 755 "$DST"
-for f in index.html app.css app.js preview.png; do
+for f in app.css app.js preview.png about.html index.html; do
     install -o root -g root -m 444 "$STAGE/$f" "$DST/$f.tmp"
     mv -f "$DST/$f.tmp" "$DST/$f"
 done
@@ -43,9 +50,6 @@ chmod 555 "$DST"
 chmod 555 /srv/fuseki-static
 rm -rf "$STAGE"
 
-systemctl daemon-reload
-systemctl enable --now fuseki4-ai-eigenrobot-refresh.timer
-systemctl start fuseki4-ai-eigenrobot-refresh.service
 systemctl is-active --quiet fuseki4-ai-eigenrobot-refresh.timer
 ls -la "$DST"
 '

@@ -1,5 +1,7 @@
 # `@eigenrobot` / Astra 6.3 2027 predictions — research and series plan
 
+Purpose, scoring plan and future directions: [project goals](eigenrobot-2027-goals.md).
+
 Researched 2026-12-17 from tweet [`2133061101814157667`](https://x.com/eigenrobot/status/2133061101814157667), its quoted chain, all 18 attached screenshots, live Manifold API lookups, and Manifold's public source code.
 
 ## Source chain
@@ -39,10 +41,12 @@ Key replies:
 - **Live binary markets (`20 / 89` launched under `Ernie`):** `#1`–`#10`, `#11`, `#13`, `#14`, `#18`, `#25`, `#37`, `#47`, `#53`, `#62`, `#68`, all topped up to Tier 1 (`>= 1,000 mana`, `20 mana/trader` bonus) with bespoke `1920×640` `< 1 MiB` JPG cover banners (`https://manifold.markets/topic/eigenrobot-2027`). Full local record in gitignored `data/eigenrobot_2027_live.json` and `Markets!N` (`Live URL`) of the master Google Sheet.
 - **Auth note verified live (`2026-12-18`):** Manifold returns `HTTP 403` on `Key <api_key>` for admin/mod accounts (`isStaffId` in `backend/api/src/helpers/endpoint.ts`), so creation/top-ups run through signed-in website UI and banner uploads run via `data/banner_uploader/upload.mjs --manifest <path>` against Chrome remote debugging.
 - **Public live dashboard (`fuseki.net/eigenrobot-2027/`):**
-  - Canonical static source: [`../public_pages/eigenrobot-2027/`](../public_pages/eigenrobot-2027/) (`index.html`, `app.css`, `app.js`, `catalog.json`).
+  - Canonical static source: [`../public_pages/eigenrobot-2027/`](../public_pages/eigenrobot-2027/) (`index.html`, `about.html`, `app.css`, `app.js`, `catalog.json`). `about.html` is generated: edit [the goals document](eigenrobot-2027-goals.md), then run `python3 scripts/build_eigenrobot_about.py`.
   - Refresher & bundler: [`../scripts/refresh_eigenrobot_2027.py`](../scripts/refresh_eigenrobot_2027.py) — zero-dependency Python 3 script querying `/v0/markets?userId=...` plus incremental `/v0/bets?contractId=...&afterTime=...` (only for markets whose `lastBetTime` advanced) and atomically writing `data.json` with downsampled sparklines and `Market − Astra` gaps. Runs under `fuseki.net`'s existing CSP unchanged (external JS/CSS only, fetches `./data.json`).
   - Route registered in `~/proj/fuseki4_ai/config/public_routes.json` (`/eigenrobot-2027/` → `/srv/fuseki-static/eigenrobot-2027`); published on `tpbeta` 2026-12-20 with a 15-minute refresh timer. Deploy page changes with [`../ops/eigenrobot_2027/install_to_tpbeta.sh`](../ops/eigenrobot_2027/install_to_tpbeta.sh).
-  - Layout direction (owner, 2026-12-23): predictions table first, comparisons below it; all-time by default; claims identified by title, never by number; Market − Astra shown as Doubt (at or below zero, red) or Hype (above zero, green); no lines of secondary statistics under primary values.
+  - Layout direction (owner, 2026-12-23): predictions table first, comparisons below it; all-time by default; claims identified by title, never by number; Market − Astra shown as Doubt (at or below zero, red) or Hype (above zero, green); no lines of secondary statistics under primary values. Red and green are used only for Doubt and Hype; price changes are neutral.
+  - **Who moved the prices**: `traderMoves` in `data.json` holds each account's summed `probAfter − probBefore` per market. Every market opened at Astra's probability, so these sums equal the market's whole distance from Astra. On 2026-12-23 accounts Manifold labels as bots caused 3.5 of the 15.0 points, and three accounts (one a bot) caused 12.2. Describe the gap as the market's doubt, not as the share of people who doubt.
+  - Page check: `node tests/eigenrobot_browser.cjs path/to/data.json` with Playwright's Firefox.
 
 ## Revision under review (2026-12-17): 1 binary market per item + monthly oracle
 

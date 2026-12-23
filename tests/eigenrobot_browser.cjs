@@ -22,7 +22,7 @@ async function check(browser) {
         if (!request.startsWith(url)) return route.abort();
         const name = new URL(request).pathname.split('/').pop() || 'index.html';
         if (name === 'data.json') return route.fulfill({ json: data });
-        assert(['index.html', 'app.js', 'app.css'].includes(name));
+        assert(['index.html', 'about.html', 'app.js', 'app.css'].includes(name));
         return route.fulfill({
             path: join(root, name),
             headers: { 'Content-Security-Policy': "default-src 'self'; style-src 'self' https://fonts.googleapis.com" },
@@ -50,10 +50,25 @@ async function check(browser) {
     assert.equal(await find('.mover-main a').first().textContent(), biggest.displayTitle);
     assert.match(await find('.mover-delta').first().textContent(), /\d\.\d%$/);
     assert.doesNotMatch(await find('main').innerText(), /\bpts\b/);
-    await find('[data-rail-tab="categories"]').click();
-    assert.deepEqual(await find('.rail-cat-table tr td:nth-child(3)').allTextContents(),
-        await find('#cat-breakdown-tbody .cell-gap').allTextContents());
-    await find('[data-rail-tab="movers"]').click();
+    // The headline states how many predictions each side expects, then the average difference.
+    const headline = items => {
+        const sum = field => items.reduce((total, it) => total + it[field], 0);
+        const gap = sum('gap') / items.length;
+        return `Astra expects ${Math.round(sum('astraLatest') / 100)} of ${items.length} to come true. `
+            + `The market expects ${Math.round(sum('probability') / 100)}. ${Math.abs(gap).toFixed(1)}% ${gap > 0 ? 'Hype' : 'Doubt'}`;
+    };
+    assert.equal(await text('#stat-gap'), headline(open));
+    const effects = async () => (await find('#price-movers-tbody .cell-gap').allTextContents())
+        .map(value => Number(value.replace('−', '-').replace('%', '')));
+    const checkEffects = async items => {
+        const shown = await effects();
+        const change = items.reduce((total, it) => total + it.probability - it.sparkline[0][1], 0) / items.length;
+        assert(Math.abs(shown.at(-1) - change) <= 0.11, `total effect ${shown.at(-1)} vs ${change}`);
+        assert(Math.abs(shown.slice(0, -1).reduce((a, b) => a + b, 0) - shown.at(-1)) <= 0.05 * shown.length + 1e-9);
+    };
+    await checkEffects(open);
+    // Red and green mean doubt and hype only. Price changes are neutral.
+    assert.equal(await find('.cell-chg.gap-neg, .cell-chg.gap-pos, .mover-delta.gap-neg, .mover-delta.gap-pos').count(), 0);
 
     const rows = () => find('#markets-tbody tr[data-id]').evaluateAll(trs => trs.map(row => ({
         title: row.querySelector('.cell-pred a').textContent,
@@ -101,7 +116,6 @@ async function check(browser) {
     const longest = open.reduce((a, b) => a.displayTitle.length > b.displayTitle.length ? a : b);
     await find(`#markets-tbody tr[data-id="${longest.id}"] .pin-btn`).click();
     await find('a[href="#history"]').click();
-    await find('[data-chart-view="selected"]').click();
     const line = find('.overview-line.claim');
     assert.equal(await line.getAttribute('aria-label'), longest.displayTitle);
     const pt = await line.evaluate(el => {
@@ -129,6 +143,8 @@ async function check(browser) {
     await find('#text-filter').fill('');
     await find('#section-picker').selectOption(section);
     assert.equal(await find('#markets-tbody tr[data-id]').count(), live.filter(it => it.section === section).length);
+    await checkEffects(open.filter(it => it.section === section));
+    assert.equal(await text('#stat-gap'), headline(open.filter(it => it.section === section)));
     await find('.filter-chip').click();
     assert.equal(await find('#markets-tbody tr[data-id]').count(), live.length);
     await find('#trader-details summary').first().click();
@@ -149,6 +165,10 @@ async function check(browser) {
         }
         assert(await find('.mover-main').evaluateAll(els => els.every(el =>
             el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)));
+        assert(await find('.movers-table').evaluate(el => el.offsetWidth <= el.parentElement.clientWidth
+            && [...el.tHead.rows[0].cells].every(th => th.scrollWidth <= th.clientWidth + 1)
+            && el.querySelector('.effect-bar').offsetWidth > 20
+            && el.querySelector('.effect-bar').getBoundingClientRect().right <= el.getBoundingClientRect().right), `price movers table at ${width}px`);
         assert(await find('.cat-table .cell-gap').first().evaluate(el =>
             el.getBoundingClientRect().right <= el.closest('.mini-table-scroll').getBoundingClientRect().right));
     }
@@ -182,6 +202,19 @@ async function check(browser) {
     assert.equal(await find('#markets-tbody tr[data-id]').count(), open.length - 2);
     await find('[data-status="resolved"]').click();
     assert.equal(await find('#markets-tbody tr[data-id]').count(), data.summary.resolvedCount);
+    // The About page fits every width, and its category links open the matching filter.
+    data = snapshot;
+    for (const width of [320, 390, 768, 1280]) {
+        await page.setViewportSize({ width, height: 850 });
+        await page.goto(url + 'about.html');
+        assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+    }
+    for (const name of new Set(live.map(it => it.section))) {
+        await page.goto(url + 'about.html');
+        await page.getByRole('link', { name, exact: true }).click();
+        await find('.filter-chip').waitFor();
+        assert.equal(await find('#markets-tbody tr[data-id]').count(), live.filter(it => it.section === name).length);
+    }
     assert.deepEqual(errors, []);
     console.log(`Firefox checks passed for ${live.length} markets, four windows and five viewport widths.`);
 }

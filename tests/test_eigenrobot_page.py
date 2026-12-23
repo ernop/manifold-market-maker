@@ -4,10 +4,12 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / 'scripts'))
 
+import build_eigenrobot_about as about  # noqa: E402
 import refresh_eigenrobot_2027 as ref  # noqa: E402
 
 
@@ -56,8 +58,8 @@ class EigenrobotPageTests(unittest.TestCase):
         scripts = re.findall(r'<script([^>]*)>(.*?)</script>', html, flags=re.S | re.I)
         self.assertEqual(len(scripts), 1)
         attrs, body = scripts[0]
-        self.assertIn('src="app.js?v=9"', attrs)
-        self.assertIn('href="app.css?v=9"', html)
+        self.assertIn('src="app.js?v=10"', attrs)
+        self.assertIn('href="app.css?v=10"', html)
         self.assertEqual(body.strip(), '')
         # Published (indexable), using Fuseki's exact Vollkorn font stylesheet only
         self.assertNotIn('noindex', html.lower())
@@ -78,7 +80,6 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertIn('id="overview-chart-wrap"', html)
         self.assertIn('data-chart-view="summary"', html)
         self.assertIn('data-chart-view="categories"', html)
-        self.assertIn('data-chart-view="selected"', html)
         self.assertIn('data-range="24h"', html)
         self.assertIn('id="rail-body"', html)
         self.assertIn('id="active-filters"', html)
@@ -112,11 +113,13 @@ class EigenrobotPageTests(unittest.TestCase):
         title = "@eigenrobot's Astra Predictions for 2027"
         self.assertIn(f'<title>{title}</title>', html)
         self.assertIn(f'<h1 class="page-title">{title}</h1>', html)
-        for selector in ('stat-gap', 'overview-chart-wrap', 'rail-body', 'calibration-chart-wrap'):
+        self.assertLess(html.index('id="stat-gap"'), html.index('id="markets-tbody"'))
+        self.assertIn('href="about.html"', html)
+        for selector in ('price-movers-tbody', 'overview-chart-wrap', 'rail-body', 'calibration-chart-wrap'):
             self.assertLess(html.index('id="markets-tbody"'), html.index(f'id="{selector}"'))
         for obsolete in ('stat-updated', 'Play-money', 'Manifold topic hub', 'refreshes every',
                          'col-cell-id', '# Order', 'traded in 24h', 'kpi-sub', 'analysis-scope',
-                         'dashed = equal', 'sorted by Market', 'periodVolume', 'GAP_NEUTRAL'):
+                         'dashed = equal', 'sorted by Market', 'periodVolume', 'GAP_NEUTRAL', 'data-rail-tab', 'data-chart-view="selected"'):
             self.assertNotIn(obsolete, html + js)
         self.assertNotRegex(js, r'#\$\{\w+\.id\}')
         self.assertIn('active" data-range="all"', html)
@@ -127,6 +130,34 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertIn('Doubt or hype, relative to Astra', html)
         self.assertIn('>Doubt</span>', html)
         self.assertIn('>Hype</span>', html)
+
+    def test_about_page_matches_goals_document(self):
+        page = (self.page_dir / 'about.html').read_text(encoding='utf-8')
+        self.assertEqual(page, about.build(), 'Run python3 scripts/build_eigenrobot_about.py')
+        self.assertIn('class="ai-disclosure"', page)
+        self.assertLess(page.index('class="ai-disclosure"'), page.index('<h1>'))
+        for name in ('ernest', 'ernie', '<script', 'noindex'):
+            self.assertNotIn(name, page.lower())
+        # Every category link opens the hub filtered to a real category.
+        linked = [parse_qs(urlsplit(url).fragment)['cat'][0]
+                  for url in re.findall(r'href="(\./#cat=[^"]+)"', page)]
+        self.assertEqual(sorted(linked), sorted({it['section'] for it in self.catalog['items']}))
+
+    def test_about_page_rejects_markdown_it_cannot_render(self):
+        for bad in ('### Too deep', '- one\n  continued', 'Some `code`', '| a | b |', 'two\nlines'):
+            with self.assertRaises(ValueError, msg=bad):
+                about.render(bad)
+
+    def test_price_moves_add_up_to_the_whole_change(self):
+        bets = [
+            {'userId': 'u1', 'probBefore': 0.80, 'probAfter': 0.60},
+            {'userId': 'u2', 'probBefore': 0.60, 'probAfter': 0.65},
+            {'userId': 'u1', 'probBefore': 0.65, 'probAfter': 0.50},
+        ]
+        moves = ref.extract_price_moves(bets)
+        self.assertAlmostEqual(moves['u1'], -35.0)
+        self.assertAlmostEqual(moves['u2'], 5.0)
+        self.assertAlmostEqual(sum(moves.values()), -30.0)
 
     def test_extract_prob_points_filters_zero_move_fills(self):
         bets = [
@@ -203,9 +234,9 @@ class EigenrobotPageTests(unittest.TestCase):
                     {'createdTime': h0 + 1500, 'userId': 'u1', 'amount': 50.0, 'outcome': 'NO', 'shares': 150.0, 'probBefore': 0.80, 'probAfter': 0.74},
                     {'createdTime': h0 + 2000, 'userId': 'u2', 'amount': 70.0, 'outcome': 'YES', 'shares': 100.0, 'probBefore': 0.74, 'probAfter': 0.694},
                     # u3 opens and fully closes back to 0 shares -> flat account excluded from open factions
-                    {'createdTime': h0 + 2200, 'userId': 'u3', 'amount': 20.0, 'outcome': 'YES', 'shares': 28.0},
-                    {'createdTime': h0 + 2500, 'userId': 'u3', 'amount': -20.0, 'outcome': 'YES', 'shares': -28.0},
-                    {'createdTime': h0 + 2600, 'userId': 'u9', 'amount': 10.0, 'outcome': 'YES', 'shares': 10.0, 'isRedemption': True},
+                    {'createdTime': h0 + 2200, 'userId': 'u3', 'amount': 20.0, 'outcome': 'YES', 'shares': 28.0, 'probBefore': 0.694, 'probAfter': 0.694},
+                    {'createdTime': h0 + 2500, 'userId': 'u3', 'amount': -20.0, 'outcome': 'YES', 'shares': -28.0, 'probBefore': 0.694, 'probAfter': 0.694},
+                    {'createdTime': h0 + 2600, 'userId': 'u9', 'amount': 10.0, 'outcome': 'YES', 'shares': 10.0, 'isRedemption': True, 'probBefore': 0.694, 'probAfter': 0.694},
                 ],
                 'm2': [
                     {'createdTime': h0 + ref.HOUR_MS + 500, 'userId': 'u1', 'amount': 40.0, 'outcome': 'NO', 'shares': 80.0, 'probBefore': 0.95, 'probAfter': 0.90},
@@ -243,6 +274,8 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertEqual(r1['sparkline'][0], [h0, 80.0])
         self.assertEqual(r1['sparkline'][-1], [h0 + ref.HOUR_MS + 5000, 69.4])
         self.assertEqual(r1['volSeries'], [[h0, 160.0]])
+        self.assertEqual(r1['traderMoves'], [-6.0, -4.6, 0.0])  # u1, u2, u3
+        self.assertAlmostEqual(sum(r1['traderMoves']), r1['probability'] - r1['sparkline'][0][1])
         # Resolved NO overrides probability to 0.0 -> gap = 0 - 95 = -95.0
         self.assertEqual(r2['probability'], 0.0)
         self.assertEqual(r2['gap'], -95.0)
@@ -261,6 +294,12 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertEqual(snap2['summary']['uniqueTraders'], 3)
         self.assertEqual(snap2['summary']['openTraders'], 2)
         self.assertEqual(snap2['items'][0]['moveCount'], 2)
+        self.assertEqual(snap2['items'][0]['traderMoves'], r1['traderMoves'])
+        # A schema change refetches bets but keeps the account flags.
+        reader3 = FakeReader({})
+        ref.build_snapshot(mini_catalog, live_markets, {**cache1, '_schema': 0}, reader3, now_ms=h0 + ref.HOUR_MS + 6000)
+        self.assertEqual(len(reader3.calls), 2)
+        self.assertEqual(reader3.user_calls, [])
         self.assertEqual(snap2['items'][0]['volSeries'], [[h0, 160.0]])
         # Status, open positions, and honest period baselines (m1 is <24h old at h0+1h+5s)
         self.assertEqual(snap1['summary']['openCount'], 1)

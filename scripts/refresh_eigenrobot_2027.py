@@ -30,7 +30,7 @@ API_BASE = 'https://api.manifold.markets/v0/'
 USER_AGENT = 'fuseki-eigenrobot-2027/1.0 (+https://fuseki.net/eigenrobot-2027/)'
 DEFAULT_MIN_INTERVAL_SEC = 0.35
 MAX_SPARKLINE_POINTS = 120
-CACHE_SCHEMA_VERSION = 3
+CACHE_SCHEMA_VERSION = 4
 HOUR_MS = 3_600_000
 DAY_MS = 24 * HOUR_MS
 
@@ -165,6 +165,15 @@ def extract_bet_metrics(bets: list[dict]) -> tuple[set[str], dict[int, float], d
     return traders, vol_by_hour, net_shares
 
 
+def extract_price_moves(bets: list[dict]) -> dict[str, float]:
+    """Sum each account's price changes in percentage points. Together they equal price minus opening price."""
+    moves: dict[str, float] = {}
+    for bet in bets:
+        uid = str(bet['userId'])
+        moves[uid] = moves.get(uid, 0.0) + (float(bet['probAfter']) - float(bet['probBefore'])) * 100.0
+    return moves
+
+
 def downsample_sparkline(points: list[list[float | int]], max_points: int = MAX_SPARKLINE_POINTS) -> list[list[float | int]]:
     """Bucket min-max downsampling that always preserves start, end, and extrema."""
     if len(points) <= max_points:
@@ -272,11 +281,11 @@ def build_snapshot(
         if u:
             by_url[u.rstrip('/')] = m
 
-    # Upgrade cache cleanly when schema version changes so traders, shares & bot flags backfill once
+    # A schema change refetches every market's bets once. Account flags do not depend on the schema.
     if bet_cache.get('_schema') == CACHE_SCHEMA_VERSION:
         updated_cache: dict = dict(bet_cache)
     else:
-        updated_cache = {'_schema': CACHE_SCHEMA_VERSION, '_users': {}}
+        updated_cache = {'_schema': CACHE_SCHEMA_VERSION, '_users': bet_cache.get('_users') or {}}
     users_cache: dict[str, dict] = dict(updated_cache.get('_users') or {})
 
     rows = []
@@ -343,6 +352,7 @@ def build_snapshot(
                 'traders': None,
                 'openTraders': 0,
                 'traderIdx': [],
+                'traderMoves': [],
                 'volume': None,
                 'vol24h': None,
                 'vol7d': None,
@@ -420,7 +430,7 @@ def build_snapshot(
 
         cached_entry = updated_cache.get(market_id)
         if not isinstance(cached_entry, dict):
-            cached_entry = {'lastBetTime': None, 'points': [], 'traders': [], 'volBuckets': {}, 'userShares': {}}
+            cached_entry = {'lastBetTime': None, 'points': [], 'traders': [], 'volBuckets': {}, 'userShares': {}, 'userMoves': {}}
         points: list[list[float | int]] = list(cached_entry.get('points') or [])
         trader_set: set[str] = set(cached_entry.get('traders') or [])
         vol_buckets: dict[int, float] = {
@@ -429,6 +439,7 @@ def build_snapshot(
         user_shares: dict[str, float] = {
             str(k): float(v) for k, v in (cached_entry.get('userShares') or {}).items()
         }
+        user_moves: dict[str, float] = dict(cached_entry['userMoves'])
         cached_last_bet = cached_entry.get('lastBetTime')
 
         needs_bets = (
@@ -457,6 +468,8 @@ def build_snapshot(
                 vol_buckets[b_ms] = vol_buckets.get(b_ms, 0.0) + amt
             for uid_s, sh in new_shares.items():
                 user_shares[uid_s] = user_shares.get(uid_s, 0.0) + sh
+            for uid_s, move in extract_price_moves(new_bets).items():
+                user_moves[uid_s] = user_moves.get(uid_s, 0.0) + move
             max_seen = last_bet_ms
             if new_bets:
                 max_seen = max(
@@ -469,6 +482,7 @@ def build_snapshot(
                 'traders': sorted(trader_set),
                 'volBuckets': {str(k): round(v, 2) for k, v in sorted(vol_buckets.items())},
                 'userShares': {k: round(v, 3) for k, v in sorted(user_shares.items()) if abs(v) >= 1e-4},
+                'userMoves': {k: round(v, 4) for k, v in sorted(user_moves.items())},
             }
         elif market_id not in updated_cache:
             updated_cache[market_id] = {
@@ -477,6 +491,7 @@ def build_snapshot(
                 'traders': sorted(trader_set),
                 'volBuckets': {str(k): round(v, 2) for k, v in sorted(vol_buckets.items())},
                 'userShares': {k: round(v, 3) for k, v in sorted(user_shares.items()) if abs(v) >= 1e-4},
+                'userMoves': {k: round(v, 4) for k, v in sorted(user_moves.items())},
             }
 
         trader_indices: list[int] = []
@@ -552,6 +567,7 @@ def build_snapshot(
             'traders': traders,
             'openTraders': open_traders_mkt,
             'traderIdx': trader_indices,
+            'traderMoves': [round(user_moves.get(uid, 0.0), 2) for uid in sorted(trader_set)],
             'volume': volume,
             'vol24h': vol_24h,
             'vol7d': vol_7d,
@@ -663,7 +679,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description='Refresh live Manifold data for fuseki.net/eigenrobot-2027/')
     parser.add_argument('--catalog', type=Path, default=default_src / 'catalog.json')
     parser.add_argument('--source-dir', type=Path, default=default_src)
-    parser.add_argument('--build-site', type=Path, help='Copy index.html/app.css/app.js and write data.json into this directory')
+    parser.add_argument('--build-site', type=Path, help='Copy the page files and write data.json into this directory')
     parser.add_argument('--data-out', type=Path, help='Write only data.json to this path')
     parser.add_argument('--cache', type=Path, default=repo_root / 'data' / 'eigenrobot_2027_bet_cache.json')
     parser.add_argument('--min-interval', type=float, default=DEFAULT_MIN_INTERVAL_SEC)
@@ -686,7 +702,7 @@ def main() -> None:
 
     if args.build_site:
         args.build_site.mkdir(parents=True, exist_ok=True)
-        for asset in ('index.html', 'app.css', 'app.js', 'preview.png'):
+        for asset in ('index.html', 'about.html', 'app.css', 'app.js', 'preview.png'):
             src_file = args.source_dir / asset
             dst_file = args.build_site / asset
             if not src_file.exists():
