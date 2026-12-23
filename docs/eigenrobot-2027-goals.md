@@ -1,6 +1,6 @@
 # About @eigenrobot's Astra Predictions for 2027
 
-In December 2026, [@eigenrobot](https://x.com/eigenrobot/status/2133061101814157667) asked an AI model, Astra 6.3, what would happen in 2027. It answered with 89 predictions and a probability for each. This project makes every one of them a public bet. Anyone who thinks Astra is wrong can move the number, and when the year is over we can see who was closer.
+In December 2026, @eigenrobot asked an AI model, Astra 6.3, what would happen in 2027. It answered with 89 predictions and a probability for each, and he [posted them on X](https://x.com/eigenrobot/status/2133061101814157667). This project makes every one of them a public bet. Anyone who thinks Astra is wrong can move the number, and when the year is over we can see who was closer.
 
 [See the predictions and current prices](https://fuseki.net/eigenrobot-2027/).
 

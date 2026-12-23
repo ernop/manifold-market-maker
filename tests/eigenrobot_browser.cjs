@@ -184,6 +184,8 @@ async function check(browser) {
             return chart.querySelector('svg').viewBox.baseVal.width === Math.max(280, chart.clientWidth - 20);
         });
         assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+        assert(await find('.origin a').evaluate((el, source) => el.href === source
+            && el.getBoundingClientRect().bottom + scrollY < innerHeight / 2, snapshot.sourceTweetUrl), `source link at ${width}px`);
         for (const name of ['astra', 'market', 'gap']) {
             const header = find(`th.col-cell-${name}`);
             assert(await header.isVisible());

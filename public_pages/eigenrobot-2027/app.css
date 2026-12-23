@@ -126,6 +126,16 @@ main.page-wrap {
     white-space: nowrap;
 }
 
+.intro .origin {
+    flex: 1 0 100%;
+    margin: 0;
+    font-size: 1.04rem;
+}
+
+.origin a {
+    font-weight: 600;
+}
+
 .intro h1.page-title {
     font-family: var(--font-serif);
     font-size: clamp(1.75rem, 3.1vw, 2.2rem);

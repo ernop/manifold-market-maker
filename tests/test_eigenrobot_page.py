@@ -58,8 +58,8 @@ class EigenrobotPageTests(unittest.TestCase):
         scripts = re.findall(r'<script([^>]*)>(.*?)</script>', html, flags=re.S | re.I)
         self.assertEqual(len(scripts), 1)
         attrs, body = scripts[0]
-        self.assertIn('src="app.js?v=11"', attrs)
-        self.assertIn('href="app.css?v=11"', html)
+        self.assertIn('src="app.js?v=12"', attrs)
+        self.assertIn('href="app.css?v=12"', html)
         self.assertEqual(body.strip(), '')
         # Published (indexable), using Fuseki's exact Vollkorn font stylesheet only
         self.assertNotIn('noindex', html.lower())
@@ -115,6 +115,7 @@ class EigenrobotPageTests(unittest.TestCase):
         self.assertIn(f'<h1 class="page-title">{title}</h1>', html)
         self.assertLess(html.index('id="stat-gap"'), html.index('id="markets-tbody"'))
         self.assertIn('href="about.html"', html)
+        self.assertLess(html.index(f'href="{self.catalog["sourceTweetUrl"]}"'), html.index('id="stat-gap"'))
         for selector in ('price-movers-tbody', 'overview-chart-wrap', 'rail-body', 'calibration-chart-wrap'):
             self.assertLess(html.index('id="markets-tbody"'), html.index(f'id="{selector}"'))
         for obsolete in ('stat-updated', 'Play-money', 'Manifold topic hub', 'refreshes every',
